@@ -40,13 +40,31 @@ async function openSettings(page) {
 }
 
 const pages = new Set();
+async function closeDockTab(page, tab) {
+	const ok = await page.evaluate(async tab => (await fetch("/browser-automation/api/action", {
+		method: "POST", headers: { "content-type": "application/json", "x-dsh-browser": "1" },
+		body: JSON.stringify({ action: "close-dock-tab", tab })
+	})).ok, tab);
+	assert.ok(ok, "dock tab closed");
+}
+
 async function step(name, fn) {
 	if (process.env.ONLY && !name.includes(process.env.ONLY)) return;
 	console.log("Running " + name);
 	try { await fn(); } catch (err) {
 		record(name, false, String(err.message).split("\n").slice(0, 3).join(" "));
 		let i = 0;
-		for (const p of browser.contexts().flatMap((c) => c.pages())) await p.screenshot({ path: join(out, `fail-${name.slice(0, 20).replace(/\W+/g, "-")}-${i++}.png`) }).catch(() => {});
+		const open = browser.contexts().flatMap((c) => c.pages());
+		for (const p of open) await p.screenshot({ path: join(out, `fail-${name.slice(0, 20).replace(/\W+/g, "-")}-${i++}.png`) }).catch(() => {});
+		// A failed scenario can leave dock tabs restored in the next context.
+		const host = open.find(p => p.url().startsWith(origin + "/"));
+		if (host && name.startsWith("browser dock")) {
+			const tabs = await host.evaluate(async () => {
+				const status = await (await fetch("/browser-automation/api/status")).json();
+				return status.profiles.flatMap(profile => profile.tabs.map(tab => tab.tabId));
+			}).catch(() => []);
+			for (const tab of tabs) await closeDockTab(host, tab).catch(() => {});
+		}
 	}
 	for (const c of browser.contexts()) await c.close().catch(() => {});
 }
@@ -91,29 +109,38 @@ await step("browser dock opens, pops out and returns the same page", async () =>
 	assert.match(id, /^t_[0-9a-f]+$/);
 	// Fill (on by default): the page takes the panel's size, so the picture shows it 1:1.
 	const panel = await frame().locator("#page").evaluate(el => el.clientWidth + "x" + el.clientHeight);
-	const sharp = await page.evaluate(async ({ tab, panel }) => {
+	const [width, height] = panel.split("x").map(Number);
+	const expected = { viewport: panel, width: Math.round(width * 1.5), height: Math.round(height * 1.5) };
+	const sharp = await page.evaluate(async ({ tab, expected }) => {
 		const status = await (await fetch("/browser-automation/api/status", { cache: "no-store" })).json();
 		const profile = status.profiles.find(p => p.tabs.some(t => t.tabId === tab))?.name;
 		if (!profile) throw new Error("Docked tab has no matching browser profile");
 		const params = new URLSearchParams({ profile, tab, format: "webp", q: "86", scale: "1.5" });
-		let response;
-		for (const end = Date.now() + 8000; ;) {
-			response = await fetch("/browser-automation/api/frame?" + params, { cache: "no-store" });
-			if (response.headers.get("x-viewport") === panel || Date.now() > end) break;
-			await new Promise(resolve => setTimeout(resolve, 250));
-		}
-		if (!response.ok || !response.headers.get("content-type")?.startsWith("image/"))
-			throw new Error("Expected browser image, got HTTP " + response.status + " " + response.headers.get("content-type"));
-		const image = await createImageBitmap(await response.blob());
-		const [width, height] = panel.split("x").map(Number);
-		const result = [response.headers.get("content-type"), response.headers.get("x-viewport"), image.width === Math.round(width * 1.5), image.height === Math.round(height * 1.5)];
-		image.close();
-		const unchanged = await fetch("/browser-automation/api/frame?" + params, {
-			cache: "no-store", headers: { "if-none-match": response.headers.get("etag") }
-		});
-		return [...result, unchanged.status];
-	}, { tab: id, panel });
-	assert.deepEqual(sharp, ["image/webp", panel, true, true, 304]);
+		const url = "/browser-automation/api/frame?" + params;
+		const end = Date.now() + 8000;
+		let etag;
+		let last;
+		// The title can arrive before the first full paint. Require a stable
+		// frame at the requested scale and a 304 for that exact image.
+		do {
+			const response = await fetch(url, {
+				cache: "no-store", headers: etag ? { "if-none-match": etag } : {}
+			});
+			if (response.status === 304 && etag) return { ...last, status: response.status };
+			const type = response.headers.get("content-type");
+			if (response.status !== 200 || type !== "image/webp")
+				throw new Error("Expected WebP frame, got HTTP " + response.status + " " + type);
+			const image = await createImageBitmap(await response.blob());
+			last = { viewport: response.headers.get("x-viewport"), width: image.width, height: image.height };
+			image.close();
+			const next = response.headers.get("etag");
+			if (!next || next === etag) throw new Error("Missing or unchanged ETag on a 200 frame response");
+			etag = last.viewport === expected.viewport && last.width === expected.width && last.height === expected.height ? next : undefined;
+			await new Promise(resolve => setTimeout(resolve, 150));
+		} while (Date.now() < end);
+		throw new Error("No stable 1.5x WebP frame with HTTP 304 for " + expected.viewport + ", last frame " + JSON.stringify(last));
+	}, { tab: id, expected });
+	assert.deepEqual(sharp, { ...expected, status: 304 });
 	await page.locator("[data-dockkit-add-tab]:visible").click();
 	await launch();
 	const secondFrame = await page.waitForSelector('iframe[title="DSH Browser"][src*="tab=t_"]:not([src*="tab=' + id + '"])');
@@ -203,12 +230,7 @@ await step("browser dock surfaces a linked site popup and opens the phone viewer
 	await popup.close();
 	await address().waitFor();
 	assert.equal(await selected(), child);
-	for (const tab of [opener, child]) {
-		assert.equal(await page.evaluate(async tab => (await fetch("/browser-automation/api/action", {
-			method: "POST", headers: { "content-type": "application/json", "x-dsh-browser": "1" },
-			body: JSON.stringify({ action: "close-dock-tab", tab })
-		})).ok, tab), true);
-	}
+	for (const tab of [opener, child]) await closeDockTab(page, tab);
 	record("browser dock surfaces a linked site popup and opens the phone viewer in a tab", true);
 });
 
