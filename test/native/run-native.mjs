@@ -23,7 +23,16 @@ execFileSync(cli, ["web", "--dump-config"], {
 	cwd: dshRoot, env: { ...process.env, DSH_HOME: home }, stdio: ["ignore", "ignore", "inherit"],
 });
 const patch = join(home, "profiles", "web", "cordis.patch.yml");
-writeFileSync(patch, readFileSync(join(repo, "test", "native", "test-profile.patch.yml"), "utf8") + `        browsersPath: ${JSON.stringify(shared)}\n`);
+// A fresh account may have no system Documents directory. Keep the first
+// workspace inside the disposable profile on desktop machines as well.
+const documents = join(home, "Documents");
+mkdirSync(documents, { mode: 0o700 });
+const template = readFileSync(join(repo, "test", "native", "test-profile.patch.yml"), "utf8");
+writeFileSync(patch, template + `        browsersPath: ${JSON.stringify(shared)}
+- id: workspace-controller
+  config:
+    documentsDirectory: ${JSON.stringify(documents)}
+`);
 const children = [];
 const start = (name, cmd, args, env = {}, cwd = repo) => {
 	const child = spawn(cmd, args, { cwd, env: { ...process.env, ...env }, stdio: ["ignore", "pipe", "pipe"], detached: true });
