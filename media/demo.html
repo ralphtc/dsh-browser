@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; style-src 'unsafe-inline'">
+<title>DSH Browser | Local walkthrough</title>
+<style>
+body{margin:3rem auto;width:min(94%,1080px);background:#102636;color:white;font:1rem/1.55 system-ui}
+header{display:flex;align-items:center;gap:1rem}h1{font-size:1.65rem}summary{cursor:pointer;font-weight:650;color:#61e3cc;padding:1rem 0}details{border-top:1px solid #415663}
+details img{display:block;max-width:100%;height:auto;border-radius:12px;margin:1rem auto}p{max-width:72ch}
+</style>
+<header><img src="mark.svg" width="60" alt=""><h1>DSH Browser</h1></header>
+<p>Explore a sample checkout in DSH Web. These are local screenshots from a scripted test. No accounts, model, or network connection needed.</p>
+<details open><summary>01　Check the destination and amount</summary>
+The agent has reached Send payment. Review the action in chat. Reject keeps the order unsent. Allow once authorizes this attempt only.
+<img src="checkout.png" alt="Checkout paused with a five dollar payment awaiting approval"></details>
+<details><summary>02　Choose which steps can run unattended</summary>
+Open Approvals to check standing permissions. On a trusted form, allow intermediate steps for that site and leave final submission on Ask.
+<img src="settings-desktop-approvals.png" alt="Approval categories and standing permissions"></details>
+<details><summary>03　Review the browser on mobile</summary>
+Leave fallback without Chrome’s sandbox off for everyday browsing.
+<img width="390" src="settings-mobile-browser.png" alt="Mobile browser configuration with sandbox fallback disabled"></details>
+</html>

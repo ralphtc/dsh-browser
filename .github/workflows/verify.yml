@@ -1,0 +1,79 @@
+name: Verify DSH Browser
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compatibility:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        host: ['0.2.3-alpha.3', '0.3.0-rc.3', '0.3.0-rc.4']
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.24.0'
+          package-manager-cache: false
+      - name: Set disposable paths
+        run: |
+          echo "DSH_INSTALL_DIR=$RUNNER_TEMP/host" >> "$GITHUB_ENV"
+          echo "DSH_HOME=$RUNNER_TEMP/profile" >> "$GITHUB_ENV"
+          echo "DSH_BROWSER_TEST_BROWSERS=$RUNNER_TEMP/browsers" >> "$GITHUB_ENV"
+      - name: Install isolated host and locked plugin dependencies
+        env:
+          HOST_VERSION: ${{ matrix.host }}
+        run: |
+          npm ci --ignore-scripts --no-audit
+          mkdir -p "$DSH_INSTALL_DIR"
+          npm install --prefix "$DSH_INSTALL_DIR" --ignore-scripts --no-audit "@deepseek-ai/dsh@$HOST_VERSION"
+          ln -s "$DSH_INSTALL_DIR/node_modules/@deepseek-ai" node_modules/@deepseek-ai
+      - name: Prepare pnpm for the offline upgrade and rollback test
+        run: |
+          npm install --prefix "$RUNNER_TEMP/pm" --ignore-scripts --no-audit pnpm@11.25.0
+          echo "DSH_BROWSER_TEST_PNPM=$RUNNER_TEMP/pm/node_modules/pnpm/bin/pnpm.cjs" >> "$GITHUB_ENV"
+      - name: Check a fresh DSH web profile and offline package
+        run: |
+          "$DSH_INSTALL_DIR/node_modules/.bin/dsh" web --dump-config > /dev/null
+          npm run install:dsh -- --no-browser
+          "$DSH_INSTALL_DIR/node_modules/.bin/dsh" web --dump-config | grep dsh-browser
+          node --test test/{browser-release,compatibility,install-package,release,plugin}.test.mjs
+      - name: Run browser and native UI tests
+        if: matrix.host == '0.3.0-rc.4'
+        run: |
+          node --input-type=module -e 'import { installManagedChromium } from "./lib/backend.js"; await installManagedChromium(process.env.DSH_BROWSER_TEST_BROWSERS)'
+          npm test
+          npm run test:native
+
+  package:
+    needs: compatibility
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.24.0'
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts --no-audit
+      - run: npm audit --audit-level=high
+      - run: npm run package:verify
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: dsh-browser
+          path: |
+            dist/*.tgz
+            dist/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 7

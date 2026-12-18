@@ -1,0 +1,495 @@
+// Drives a throwaway DSH web instance (started by run-native.mjs) through its
+// real UI: Settings page, native approval prompts, phone-style disconnects,
+// image handling. The model is the scripted mock.
+import { chromium } from "playwright-core";
+import { readFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import assert from "node:assert/strict";
+
+const out = process.env.NATIVE_OUT;
+const site = process.env.SITE_URL;
+const dshLog = process.env.DSH_LOG;
+const mockLog = process.env.MOCK_LLM_LOG;
+const chrome = process.env.CHROME;
+const sharedBrowsers = process.env.SHARED_BROWSERS;
+mkdirSync(out, { recursive: true });
+const results = [];
+const record = (name, ok, detail = "") => { results.push({ name, ok, detail }); console.log((ok ? "PASS " : "FAIL ") + name + (detail ? " — " + detail : "")); };
+const url = /http:\/\/127\.0\.0\.1:\d+\/\?token=[A-Za-z0-9_-]+/.exec(readFileSync(dshLog, "utf8"))[0];
+const origin = new URL(url).origin;
+const browser = await chromium.launch({ executablePath: chrome, chromiumSandbox: true });
+
+async function newPage(viewport = { width: 1280, height: 860 }, colorScheme = "light") {
+	const context = await browser.newContext({ viewport, colorScheme, isMobile: viewport.width < 600, hasTouch: viewport.width < 600 });
+	const page = await context.newPage();
+	await page.goto(url);
+	await page.getByRole("textbox", { name: /Describe what you want/ }).or(page.getByRole("button", { name: "Continue" })).first().waitFor({ timeout: 15000 });
+	const welcome = page.getByRole("button", { name: "Continue", exact: true });
+	if (await welcome.isVisible()) await welcome.click();
+	await page.getByRole("textbox", { name: /Describe what you want/ }).waitFor();
+	return page;
+}
+
+async function openSettings(page) {
+	if (!(await page.getByRole("button", { name: "Account menu" }).isVisible().catch(() => false))) await page.getByRole("button", { name: /Open sidebar|Expand sidebar|Menu/ }).first().click().catch(() => {});
+	await page.getByRole("button", { name: "Account menu" }).click();
+	await page.getByRole("menuitem", { name: "Settings" }).click();
+	await page.getByRole("button", { name: "DSH Browser" }).click();
+	await page.getByRole("heading", { name: "DSH Browser" }).waitFor({ timeout: 10000 });
+	await page.waitForTimeout(1200);
+}
+
+const pages = new Set();
+async function step(name, fn) {
+	if (process.env.ONLY && !name.includes(process.env.ONLY)) return;
+	console.log("Running " + name);
+	try { await fn(); } catch (err) {
+		record(name, false, String(err.message).split("\n").slice(0, 3).join(" "));
+		let i = 0;
+		for (const p of browser.contexts().flatMap((c) => c.pages())) await p.screenshot({ path: join(out, `fail-${name.slice(0, 20).replace(/\W+/g, "-")}-${i++}.png`) }).catch(() => {});
+	}
+	for (const c of browser.contexts()) await c.close().catch(() => {});
+}
+
+const mockEntries = () => readFileSync(mockLog, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l));
+const siteState = async () => (await (await fetch(site + "/_state")).json());
+
+async function sendPrompt(page, text) {
+	await page.getByRole("button", { name: "New session" }).first().click().catch(() => {});
+	const box = page.getByRole("textbox", { name: /Describe what you want/ });
+	await box.click();
+	await box.fill(text);
+	await page.getByRole("button", { name: "Send message" }).click();
+}
+
+async function waitText(page, re, timeout = 60000) {
+	await page.waitForFunction((src) => new RegExp(src).test(document.body.innerText), re.source, { timeout });
+}
+
+await step("browser dock opens, pops out and returns the same page", async () => {
+	const page = await newPage();
+	page.setDefaultTimeout(12000);
+	const openSidebar = page.getByRole("button", { name: "Open right sidebar" });
+	const launcher = page.getByRole("button", { name: /^DSH Browser(?: Open a new browser tab)?$/ });
+	await openSidebar.or(launcher).first().waitFor();
+	if (await openSidebar.isVisible()) await openSidebar.click();
+	const launch = () => page.getByRole("button", { name: /^DSH Browser(?: Open a new browser tab)?$/ }).click();
+	await launch();
+	const frame = () => page.frameLocator('iframe[title="DSH Browser"]:visible');
+	const tabs = page.getByRole("tab").and(page.locator("[data-dockkit-tab]"));
+	const address = () => frame().getByRole("textbox", { name: "Address bar" });
+	await page.waitForSelector('iframe[title="DSH Browser"][src*="tab=t_"]');
+	await frame().locator("#strip[hidden]").waitFor({ state: "attached" });
+	await address().fill(site);
+	assert.equal(await address().inputValue(), site);
+	await address().press("Enter");
+	await tabs.filter({ hasText: /^Mock Jobs$/ }).waitFor();
+	assert.equal(await tabs.count(), 1);
+	await page.screenshot({ path: join(out, "docked.png") });
+	const original = new URL(await page.locator('iframe[title="DSH Browser"]:visible').getAttribute("src"));
+	const id = original.searchParams.get("tab");
+	assert.match(id, /^t_[0-9a-f]+$/);
+	// Fill (on by default): the page takes the panel's size, so the picture shows it 1:1.
+	const panel = await frame().locator("#page").evaluate(el => el.clientWidth + "x" + el.clientHeight);
+	const sharp = await page.evaluate(async ({ tab, panel }) => {
+		const status = await (await fetch("/browser-automation/api/status", { cache: "no-store" })).json();
+		const profile = status.profiles.find(p => p.tabs.some(t => t.tabId === tab))?.name;
+		if (!profile) throw new Error("Docked tab has no matching browser profile");
+		const params = new URLSearchParams({ profile, tab, format: "webp", q: "86", scale: "1.5" });
+		let response;
+		for (const end = Date.now() + 8000; ;) {
+			response = await fetch("/browser-automation/api/frame?" + params, { cache: "no-store" });
+			if (response.headers.get("x-viewport") === panel || Date.now() > end) break;
+			await new Promise(resolve => setTimeout(resolve, 250));
+		}
+		if (!response.ok || !response.headers.get("content-type")?.startsWith("image/"))
+			throw new Error("Expected browser image, got HTTP " + response.status + " " + response.headers.get("content-type"));
+		const image = await createImageBitmap(await response.blob());
+		const [width, height] = panel.split("x").map(Number);
+		const result = [response.headers.get("content-type"), response.headers.get("x-viewport"), image.width === Math.round(width * 1.5), image.height === Math.round(height * 1.5)];
+		image.close();
+		const unchanged = await fetch("/browser-automation/api/frame?" + params, {
+			cache: "no-store", headers: { "if-none-match": response.headers.get("etag") }
+		});
+		return [...result, unchanged.status];
+	}, { tab: id, panel });
+	assert.deepEqual(sharp, ["image/webp", panel, true, true, 304]);
+	await page.locator("[data-dockkit-add-tab]:visible").click();
+	await launch();
+	const secondFrame = await page.waitForSelector('iframe[title="DSH Browser"][src*="tab=t_"]:not([src*="tab=' + id + '"])');
+	const secondId = new URL(await secondFrame.getAttribute("src")).searchParams.get("tab");
+	await tabs.filter({ hasText: /^New tab$/ }).waitFor();
+	assert.equal(await tabs.count(), 2);
+	for (const title of [/^Mock Jobs$/, /^New tab$/]) {
+		const globe = tabs.filter({ hasText: title }).getByRole("img", { name: "Browser tab, agent inactive" });
+		assert.equal(await globe.getAttribute("data-active"), "false");
+	}
+	assert.equal(await address().inputValue(), "");
+	await tabs.filter({ hasText: /^Mock Jobs$/ }).click();
+	await page.waitForSelector('iframe[title="DSH Browser"][src*="tab=' + id + '"]');
+	const windowButton = page.getByRole("button", { name: "Open separate window" });
+	await windowButton.waitFor();
+	assert.equal(await page.locator("[data-dbr-window-control] + [data-dockkit-strip-chrome]").count(), 1);
+	assert.equal(await page.getByRole("button", { name: "New browser tab", exact: true }).count(), 0);
+	const popOut = async () => {
+		const opened = page.waitForEvent("popup");
+		await windowButton.click();
+		const popup = await opened;
+		await popup.getByRole("button", { name: "Return to DSH side panel" }).waitFor();
+		assert.equal(new URL(popup.url()).searchParams.get("tab"), id);
+		assert.equal(await page.locator('iframe[title="DSH Browser"]:visible').count(), 0);
+		return popup;
+	};
+	const popup = await popOut();
+	await popup.getByRole("tab", { name: /New tab/ }).waitFor();
+	assert.equal(await popup.getByRole("tab").count(), 2);
+	await popup.close();
+	await address().waitFor();
+	assert.equal(await tabs.count(), 2, "closing the window returns both pages");
+	assert.equal(new URL(await page.locator('iframe[title="DSH Browser"]:visible').getAttribute("src")).searchParams.get("tab"), id);
+	const second = await popOut();
+	await second.getByRole("tab", { name: /New tab/ }).getByRole("button", { name: "Close tab" }).click();
+	const waitClosed = id => page.waitForFunction(async id => {
+		const response = await fetch("/browser-automation/api/status", { cache: "no-store" });
+		const status = await response.json();
+		return status.ok && status.profiles.every(profile => profile.tabs.every(page => page.tabId !== id));
+	}, id, { polling: 200, timeout: 10000 });
+	await waitClosed(secondId);
+	await tabs.filter({ hasText: /^New tab$/ }).waitFor({ state: "hidden" });
+	await page.reload({ waitUntil: "domcontentloaded" });
+	await page.getByRole("textbox", { name: /Describe what you want/ }).waitFor();
+	const returned = second.waitForEvent("close");
+	await second.getByRole("button", { name: "Return to DSH side panel" }).click();
+	await returned;
+	await address().waitFor();
+	const chip = tabs.filter({ hasText: /^Mock Jobs$/ });
+	await chip.hover();
+	await chip.locator("[data-dockkit-tab-close]").click();
+	await waitClosed(id);
+	await tabs.filter({ hasText: /^Mock Jobs$|^New tab$/ }).first().waitFor({ state: "hidden" });
+	record("browser dock opens, pops out and returns the same page", true);
+});
+
+await step("browser dock surfaces a linked site popup and opens the phone viewer in a tab", async () => {
+	const page = await newPage({ width: 390, height: 820 });
+	page.setDefaultTimeout(12000);
+	const openSidebar = page.getByRole("button", { name: "Open right sidebar" });
+	const launcher = page.getByRole("button", { name: /^DSH Browser(?: Open a new browser tab)?$/ });
+	await openSidebar.or(launcher).first().waitFor();
+	if (await openSidebar.isVisible()) await openSidebar.click();
+	await page.getByRole("button", { name: /^DSH Browser(?: Open a new browser tab)?$/ }).click();
+	const dock = page.locator('iframe[title="DSH Browser"]:visible');
+	const frame = () => page.frameLocator('iframe[title="DSH Browser"]:visible');
+	const selected = async () => new URL(await dock.getAttribute("src")).searchParams.get("tab");
+	await page.waitForSelector('iframe[title="DSH Browser"][src*="tab=t_"]');
+	const opener = await selected();
+	const address = () => frame().getByRole("textbox", { name: "Address bar" });
+	await address().fill(site + "/viewer-popup");
+	await address().press("Enter");
+	await frame().locator('#frame[src^="blob:"]').click();
+	await page.waitForSelector('iframe[title="DSH Browser"][src*="tab=t_"]:not([src*="tab=' + opener + '"])', { timeout: 10000 });
+	const child = await selected();
+	await page.waitForFunction(() => [...document.querySelectorAll('iframe[title="DSH Browser"]')].find((f) => f.offsetParent)?.contentDocument?.querySelector("#omni")?.value.endsWith("/popup-target"));
+	await page.evaluate(() => {
+		const open = window.open;
+		window.open = function (...args) { window.testWindowFeatures = args[2] ?? null; return open.apply(this, args); };
+	});
+	const opened = page.waitForEvent("popup");
+	await page.getByRole("button", { name: "Open in new tab", exact: true }).click();
+	const popup = await opened;
+	assert.equal(await page.evaluate(() => window.testWindowFeatures), null);
+	assert.equal(new URL(popup.url()).searchParams.get("tab"), child);
+	await popup.getByRole("tab", { name: /Help/ }).waitFor();
+	await popup.close();
+	await address().waitFor();
+	assert.equal(await selected(), child);
+	for (const tab of [opener, child]) {
+		assert.equal(await page.evaluate(async tab => (await fetch("/browser-automation/api/action", {
+			method: "POST", headers: { "content-type": "application/json", "x-dsh-browser": "1" },
+			body: JSON.stringify({ action: "close-dock-tab", tab })
+		})).ok, tab), true);
+	}
+	record("browser dock surfaces a linked site popup and opens the phone viewer in a tab", true);
+});
+
+await step("browser dock auto-opens for the first agent page and lists additional pages", async () => {
+	const page = await newPage();
+	const collapse = page.locator("[data-sidebar-right-toggle]");
+	if (await collapse.isVisible()) await collapse.click();
+	await sendPrompt(page, "SCENARIO:browserpages SITE:" + site);
+	await waitText(page, /Finished browserpages\. Last result: Opened tab/);
+	await page.waitForSelector('iframe[title="DSH Browser"][src*="tab=t_"]', { timeout: 10000 });
+	const tabs = page.getByRole("tab").and(page.locator("[data-dockkit-tab]"));
+	for (const title of ["Mock Jobs", "New tab"]) await tabs.filter({ hasText: title }).waitFor();
+	assert.deepEqual((await tabs.allTextContents()).filter(title => title !== "Start").sort(), ["Mock Jobs", "New tab"]);
+	await page.frameLocator('iframe[title="DSH Browser"]:visible').locator("#strip[hidden]").waitFor({ state: "attached" });
+	record("browser dock auto-opens for the first agent page and lists additional pages", true);
+});
+
+await step("browser dock opens for a live agent preview", async () => {
+	const page = await newPage();
+	await sendPrompt(page, "SCENARIO:preview SITE:" + site);
+	await waitText(page, /Finished preview\. Last result: Opened a preview/);
+	await page.waitForSelector('iframe[title="DSH Browser"][src*="tab=t_"]', { timeout: 10000 });
+	const frame = page.frameLocator('iframe[title="DSH Browser"]:visible');
+	await frame.getByRole("textbox", { name: "Address bar" }).waitFor();
+	assert.match(await frame.getByRole("textbox", { name: "Address bar" }).inputValue(), /^http:\/\/127\.0\.0\.1:/);
+	const opened = page.waitForEvent("popup");
+	await page.getByRole("button", { name: "Open separate window" }).click();
+	const popup = await opened;
+	const tab = new URL(popup.url()).searchParams.get("tab");
+	await page.getByRole("button", { name: "New session" }).first().click();
+	await page.getByRole("textbox", { name: /Describe what you want/ }).waitFor();
+	await popup.getByRole("button", { name: "Return to DSH side panel" }).click();
+	await page.waitForSelector('iframe[title="DSH Browser"][src*="tab=' + tab + '"]');
+	record("browser dock opens for a live agent preview", true);
+});
+
+// --- Settings page ---------------------------------------------------------
+await step("settings page renders natively (desktop light/dark, mobile)", async () => {
+	async function checkTabSpacing(page, name) {
+		const firstText = name === "Advanced"
+			? page.getByText(/^Launch settings apply the next time/)
+			: page.locator("#dbr-panel .dbr-groupTitle").first();
+		await firstText.waitFor();
+		const gap = await firstText.evaluate((text) =>
+			text.getBoundingClientRect().top - document.querySelector(".dbr-tabbar").getBoundingClientRect().bottom);
+		assert.ok(Math.abs(gap - 28) < 1, `${name} first text starts 28px below the tabs (got ${gap}px)`);
+	}
+	const page = await newPage();
+	await openSettings(page);
+	// Four tabs; the page opens on Overview: status and profiles, no settings form.
+	for (const name of ["Overview", "Approvals", "Browser", "Advanced"]) assert.ok(await page.getByRole("tab", { name: new RegExp("^" + name) }).isVisible(), name + " tab");
+	await page.getByRole("tab", { name: /^Overview/ }).click();
+	await checkTabSpacing(page, "Overview");
+	await page.screenshot({ path: join(out, "settings-desktop-light.png") });
+	const text = await page.locator("body").innerText();
+	assert.match(text, /DSH Browser · Chrome \d+|Not installed/);
+	assert.match(text, /Install browser|Update browser/);
+	assert.match(text, /Human takeover/);
+	await page.locator("#dbr-access summary").click();
+	assert.match(await page.locator("#dbr-access").innerText(), /Cloudflare markers/);
+	const reset = page.waitForResponse(r => r.url().endsWith("/browser-automation/api/action") && r.request().postData()?.includes("reset-access-summary"));
+	await page.getByRole("button", { name: "Reset counts" }).click();
+	assert.ok((await reset).ok());
+	await page.locator("#dbr-access summary").click();
+	assert.ok(!/When agents need your approval|Word hints|Viewport width/.test(text), "other tabs' content stays out of Overview");
+	assert.ok(!(await page.getByRole("button", { name: "Save" }).isVisible()), "no Save bar without settings or edits");
+	// Each tab holds its own part.
+	const tabs = { Approvals: [/When agents need your approval/, /How submissions are approved/, /Per-site rules/], Browser: [/Offer saved logins to agents/, /Allow fallback without Chrome/, /Which browser/, /Mark the tab each agent is working in/, /Screenshots and evidence/], Advanced: [/Viewport width/, /Timings/, /Word hints/] };
+	for (const [name, expect] of Object.entries(tabs)) {
+		await page.getByRole("tab", { name: new RegExp("^" + name) }).click();
+		await checkTabSpacing(page, name);
+		await page.waitForTimeout(400);
+		await page.screenshot({ path: join(out, `settings-desktop-${name.toLowerCase()}.png`) });
+		const body = await page.locator("body").innerText();
+		for (const re of expect) assert.match(body, re, name + " tab shows " + re);
+	}
+	assert.ok(!(await page.getByRole("textbox", { name: "Remove and delete buttons" }).isVisible()), "word hints start folded");
+	await page.getByRole("button", { name: "Dark" }).first().click().catch(() => {});
+	await page.close();
+	const dark = await newPage({ width: 1280, height: 860 }, "dark");
+	await openSettings(dark);
+	await dark.getByRole("tab", { name: /^Approvals/ }).click();
+	await dark.waitForTimeout(400);
+	await dark.screenshot({ path: join(out, "settings-desktop-dark.png") });
+	await dark.close();
+	const mobile = await newPage({ width: 390, height: 844 });
+	await openSettings(mobile).catch(async () => { await mobile.screenshot({ path: join(out, "settings-mobile-nav-fail.png") }); throw new Error("could not open settings on mobile"); });
+	for (const name of ["Overview", "Approvals", "Browser", "Advanced"]) {
+		await mobile.getByRole("tab", { name: new RegExp("^" + name) }).click();
+		await checkTabSpacing(mobile, name);
+		await mobile.waitForTimeout(400);
+		await mobile.screenshot({ path: join(out, `settings-mobile-${name.toLowerCase()}.png`), fullPage: true });
+		const overflow = await mobile.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+		assert.ok(overflow <= 1, `no horizontal page scroll on mobile (${name}), got ${overflow}`);
+	}
+	await mobile.close();
+	record("settings page renders natively (desktop light/dark, mobile)", true);
+});
+
+await step("settings edits persist through native configForms", async () => {
+	const page = await newPage();
+	await openSettings(page);
+	await page.getByRole("tab", { name: /^Browser/ }).click();
+	assert.equal(await page.getByRole("switch", { name: "Reuse matching 0.62 workspace profiles", exact: true }).getAttribute("aria-checked"), "true");
+	await page.getByLabel("Saved login file", { exact: true }).waitFor();
+	for (const name of ["Allow fallback without Chrome’s sandbox", "Offer saved logins to agents", "Trust group-writable workspace roots"]) {
+		const toggle = page.getByRole("switch", { name, exact: true });
+		let warning = "";
+		page.once("dialog", async dialog => { warning = dialog.message(); await dialog.dismiss(); });
+		await toggle.click();
+		assert.equal(await toggle.getAttribute("aria-checked"), "false");
+		assert.ok(warning, "risk confirmation appears for " + name);
+		assert.ok(!(await page.getByRole("tab", { name: /^Browser •/ }).isVisible()), "cancel keeps settings unchanged");
+	}
+	await page.getByRole("tab", { name: /^Advanced/ }).click();
+	const field = page.getByLabel("Managed browser directory");
+	if ((await field.inputValue()) !== sharedBrowsers) await field.fill(sharedBrowsers);
+	const idle = page.getByLabel("Stop idle browser after (minutes)");
+	const idleValue = (await idle.inputValue()) === "45" ? "46" : "45";
+	await idle.fill(idleValue);
+	const wait = page.getByLabel("Automatic verification wait (ms)");
+	assert.equal(await wait.inputValue(), "5000", "verification wait defaults to five seconds");
+	await wait.fill("0");
+	// Switching tabs keeps the unsaved edits (one form stays mounted): the tab is marked,
+	// and Save is offered on a tab without settings, with a note saying why.
+	await page.getByRole("tab", { name: /^Overview/ }).click();
+	assert.ok(await page.getByRole("tab", { name: /^Advanced •$/ }).isVisible(), "the tab with unsaved edits is marked");
+	assert.match(await page.locator("body").innerText(), /unsaved changes on another tab/);
+	await page.waitForTimeout(400);
+	await page.screenshot({ path: join(out, "settings-unsaved-elsewhere.png") });
+	await page.getByRole("button", { name: "Save" }).click();
+	await page.waitForTimeout(1500);
+	assert.ok(await page.getByRole("tab", { name: /^Advanced$/ }).isVisible(), "the mark clears once saved");
+	assert.ok(!(await page.getByRole("button", { name: "Save" }).isVisible()), "the Save bar leaves a tab without settings once saved");
+	assert.match(readFileSync(process.env.TEST_PROFILE_PATCH, "utf8"), new RegExp("idleStopMinutes: " + idleValue));
+	await page.waitForTimeout(3000);
+	const status = await page.evaluate(async () => (await (await fetch("/browser-automation/api/status")).json()));
+	assert.equal(status.managed.installed, true, "managed browser found after saving browsersPath");
+	const patch = readFileSync(process.env.TEST_PROFILE_PATCH, "utf8");
+	assert.match(patch, /browsersPath/);
+	assert.match(patch, /verificationWaitMs: 0\b/);
+	await page.reload();
+	await openSettings(page);
+	await page.getByRole("tab", { name: /^Advanced/ }).click();
+	assert.equal(await wait.inputValue(), "0", "zero wait persists after reloading the settings page");
+	await page.getByRole("tab", { name: /^Overview/ }).click();
+	await page.screenshot({ path: join(out, "settings-after-save.png") });
+	assert.match(await page.locator("body").innerText(), /Installed/);
+	if (status.managed.updateAvailable) assert.ok((await page.locator('section[aria-labelledby="dbr-status"]').innerText()).includes(status.managed.availableVersion));
+	await page.close();
+	record("settings edits persist through native configForms", true);
+});
+
+await step("sample checkout stays pending until a person decides", async () => {
+	const page = await newPage({ width: 1360, height: 850 });
+	const before = (await siteState()).submissions;
+	await sendPrompt(page, "Open the sample checkout and ask me before sending the payment.");
+	const reject = page.getByRole("button", { name: "Reject", exact: true }).first();
+	await reject.waitFor();
+	await page.getByRole("tab", { name: /Fieldnotes/ }).first().waitFor();
+	await page.waitForTimeout(1100);
+	assert.equal((await siteState()).submissions, before);
+	await page.screenshot({ path: join(out, "checkout.png") });
+	await reject.click();
+	await waitText(page, /Finished checkout/);
+	assert.equal((await siteState()).submissions, before);
+	record("sample checkout stays pending until a person decides", true);
+});
+
+// --- Native approvals ------------------------------------------------------
+let approvalButtons = null;
+await step("consequential submit pauses for native approval; approve submits once", async () => {
+	const page = await newPage();
+	const before = (await siteState()).submissions;
+	await sendPrompt(page, `SCENARIO:submit SITE:${site}`);
+	await waitText(page, /Send payment|approval|Allow|Approve/i, 60000);
+	await page.waitForTimeout(1500);
+	await page.screenshot({ path: join(out, "approval-prompt.png") });
+	const buttons = await page.getByRole("button").allInnerTexts();
+	approvalButtons = buttons.filter((b) => /allow|approve|deny|reject|decline|yes|no/i.test(b));
+	writeFileSync(join(out, "approval-buttons.json"), JSON.stringify(buttons, null, 1));
+	assert.ok(approvalButtons.length >= 2, "approval buttons: " + approvalButtons.join("|"));
+	assert.equal((await siteState()).submissions, before, "nothing submitted before approval");
+	await page.getByRole("button", { name: /^(Allow|Approve|Allow once|Yes)/i }).first().click();
+	await waitText(page, /Finished submit/, 60000);
+	await page.screenshot({ path: join(out, "approval-done.png") });
+	assert.equal((await siteState()).submissions, before + 1);
+	const last = mockEntries().filter((e) => e.scenario === "submit").at(-1);
+	assert.match(last.lastResult, /Clicked .*Send payment/);
+	await page.close();
+	record("consequential submit pauses for native approval; approve submits once", true, approvalButtons.join(" / "));
+});
+
+await step("rejected approval performs nothing", async () => {
+	const page = await newPage();
+	const before = (await siteState()).submissions;
+	await sendPrompt(page, `SCENARIO:submit SITE:${site}`);
+	await page.getByRole("button", { name: /^(Reject|Deny|Decline|No)/i }).first().waitFor({ timeout: 60000 });
+	await page.getByRole("button", { name: /^(Reject|Deny|Decline|No)/i }).first().click();
+	await waitText(page, /Finished submit/, 60000);
+	const last = mockEntries().filter((e) => e.scenario === "submit").at(-1);
+	assert.match(last.lastResult, /APPROVAL_REJECTED/);
+	assert.equal((await siteState()).submissions, before);
+	await page.close();
+	record("rejected approval performs nothing", true);
+});
+
+await step("phone disconnect while approval is pending: host work waits, prompt survives reconnect", async () => {
+	const page = await newPage({ width: 390, height: 844 });
+	const before = (await siteState()).submissions;
+	await sendPrompt(page, `SCENARIO:submit SITE:${site}`);
+	await waitText(page, /Send payment|Allow|Approve/i, 60000);
+	const right = page.getByRole("button", { name: "Open right sidebar", exact: true });
+	if (await right.isVisible()) await right.click();
+	const dockTab = page.getByRole("tab").and(page.locator("[data-dockkit-tab]")).filter({ hasText: /^(Busy|127\.0\.0\.1)$/ });
+	await dockTab.click();
+	await page.locator('iframe[title="DSH Browser"]:visible').waitFor();
+	await page.context().close(); // the phone goes away
+	await new Promise((r) => setTimeout(r, 4000));
+	assert.equal((await siteState()).submissions, before, "no submission without an answer");
+	const again = await newPage({ width: 390, height: 844 });
+	await again.getByRole("button", { name: "Open sidebar" }).click().catch(() => {});
+	await again.getByRole("treeitem", { name: /Waiting for approval/ }).first().click();
+	await again.getByRole("button", { name: /^(Allow|Approve|Allow once|Yes)/i }).first().waitFor({ timeout: 30000 });
+	await again.screenshot({ path: join(out, "approval-after-reconnect-mobile.png") });
+	await again.getByRole("button", { name: /^(Allow|Approve|Allow once|Yes)/i }).first().click({ timeout: 6000 });
+	await waitText(again, /Finished submit/, 60000);
+	assert.equal((await siteState()).submissions, before + 1);
+	await again.close();
+	record("phone disconnect while approval is pending: host work waits, prompt survives reconnect", true);
+});
+
+// --- Images ------------------------------------------------------------------
+await step("text-only model: screenshot saved, no image sent; vision model: image attached natively", async () => {
+	const page = await newPage();
+	await sendPrompt(page, `SCENARIO:screenshot SITE:${site}`);
+	await waitText(page, /Finished screenshot/, 60000);
+	const textRun = mockEntries().filter((e) => e.scenario === "screenshot");
+	assert.ok(textRun.every((e) => e.images === 0), "no image parts sent to the text model");
+	assert.match(textRun.at(-1).lastResult, /does not accept images/);
+	await page.getByRole("button", { name: /Select model/ }).click();
+	await page.getByRole("menuitem", { name: /^Model / }).click();
+	await page.waitForTimeout(500);
+	await page.screenshot({ path: join(out, "model-menu.png") });
+	await page.getByRole("menuitem", { name: /mock-vision/ }).or(page.getByRole("menuitemradio", { name: /mock-vision/ })).or(page.getByRole("option", { name: /mock-vision/ })).first().click();
+	await sendPrompt(page, `SCENARIO:screenshot SITE:${site} vision`);
+	await waitText(page, /Finished screenshot/, 60000);
+	await page.waitForTimeout(1000);
+	await page.screenshot({ path: join(out, "vision-screenshot-result.png") });
+	const visionRun = mockEntries().filter((e) => e.scenario === "screenshot" && e.model === "mock-vision");
+	assert.ok(visionRun.some((e) => e.images > 0), "image part reached the vision model through native attachments");
+	assert.ok(visionRun.at(-1).attached, "the result says the screenshot is attached:\n" + visionRun.at(-1).lastResult);
+	await page.close();
+	record("text-only model: screenshot saved, no image sent; vision model: image attached natively", true);
+});
+
+await step("older profiles offer opt-in approvals, cancellation keeps Ask", async () => {
+	const profile = join(out, "..", "dsh-home/browser-automation/profiles/ws-demo-abcdef");
+	mkdirSync(join(profile, "user-data"), { recursive: true, mode: 0o700 });
+	writeFileSync(join(profile, "profile.json"), JSON.stringify({ name: "ws-demo-abcdef", label: "Workspace /demo" }));
+	const page = await newPage();
+	await openSettings(page);
+	await page.getByText(/Older workspace profiles/).first().waitFor();
+	await page.getByRole("tab", { name: /^Approvals/ }).click();
+	const apply = page.getByRole("button", { name: "Apply 0.62 defaults" });
+	const status = () => page.evaluate(async () => (await fetch("/browser-automation/api/status")).json());
+	page.once("dialog", dialog => dialog.dismiss());
+	await apply.click();
+	assert.equal((await status()).rules.signIn.value, "ask");
+	page.once("dialog", dialog => dialog.accept());
+	await apply.click();
+	await apply.waitFor({ state: "hidden" });
+	const after = await status();
+	for (const key of ["signIn", "step", "remove"]) assert.equal(after.rules[key].value, "allow");
+	assert.equal(after.rules.submit.value, "ask");
+	await page.close();
+	record("older profiles offer opt-in approvals, cancellation keeps Ask", true);
+});
+
+writeFileSync(join(out, "results.json"), JSON.stringify(results, null, 1));
+await browser.close();
+const failed = results.filter((r) => !r.ok).length;
+console.log(`${results.length - failed}/${results.length} native UI scenarios passed`);
+process.exit(failed ? 1 : 0);

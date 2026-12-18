@@ -1,0 +1,25 @@
+name: Bug report
+description: Reproduce a functional issue in DSH Browser
+body:
+  - type: markdown
+    attributes:
+      value: "For vulnerabilities follow SECURITY.md. Remove tokens, account data, private paths, URLs and logs."
+  - type: input
+    id: versions
+    attributes:
+      label: Plugin, DSH, Node, OS and browser versions
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps using sample data
+      description: Include the browser mode and relevant permissions.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Expected and observed behavior
+    validations:
+      required: true

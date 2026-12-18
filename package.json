@@ -1,0 +1,105 @@
+{
+  "name": "dsh-browser",
+  "version": "0.63.0-rc.4",
+  "description": "A dedicated browser for DeepSeek Harness with live tab takeover, approval controls and local web QA.",
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./client": "./lib/client.js",
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web"
+    }
+  },
+  "files": [
+    "lib",
+    "docs",
+    "tools/install-into-dsh.mjs",
+    "tools/profile-locks.mjs",
+    "README.md",
+    "LICENSE",
+    "cordis.patch.yml",
+    "locale",
+    "media",
+    "CHANGELOG.md",
+    "SECURITY.md",
+    "CONTRIBUTING.md"
+  ],
+  "scripts": {
+    "setup:local": "node lib/local-setup.js",
+    "browser:check": "node tools/check-browser.mjs",
+    "browser:verify": "node tools/check-browser.mjs --verify",
+    "package:verify": "node tools/package-release.mjs",
+    "test:evaluations": "node --test test/evaluations.test.mjs",
+    "test": "node --test --test-concurrency=1 test/*.test.mjs && DSH_BROWSER_TEST_DISPLAY=offscreen node --test test/window.test.mjs",
+    "test:package": "node --test test/install-package.test.mjs",
+    "test:native": "node test/native/run-native.mjs",
+    "install:dsh": "node tools/install-into-dsh.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.1",
+    "@playwright/mcp": "0.0.83",
+    "jpeg-js": "0.4.4",
+    "playwright-core": "1.64.0-alpha-1790635538000",
+    "yauzl": "3.4.0"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cosmokit": "*",
+    "@deepseek-ai/dsh-atomic-write": ">=0.2.3-alpha.3",
+    "@deepseek-ai/dsh-client-ui-primitives": ">=0.2.3-alpha.3",
+    "@deepseek-ai/dsh-home-paths": ">=0.2.3-alpha.3",
+    "@deepseek-ai/dsh-llm": ">=0.2.3-alpha.3",
+    "@deepseek-ai/dsh-tools": ">=0.2.3-alpha.3",
+    "@deepseek-ai/schemastery": "*"
+  },
+  "license": "MIT",
+  "engines": {
+    "dsh": ">=0.2.3-alpha.3",
+    "node": ">=22.13"
+  },
+  "peerDependenciesMeta": {
+    "@deepseek-ai/cosmokit": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-atomic-write": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-client-ui-primitives": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-home-paths": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-llm": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-tools": {
+      "optional": true
+    },
+    "@deepseek-ai/schemastery": {
+      "optional": true
+    }
+  },
+  "bundleDependencies": [
+    "@modelcontextprotocol/sdk",
+    "@playwright/mcp",
+    "jpeg-js",
+    "playwright-core",
+    "yauzl"
+  ],
+  "homepage": "https://github.com/ralphtchua/dsh-browser#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ralphtchua/dsh-browser.git"
+  },
+  "bugs": {
+    "url": "https://github.com/ralphtchua/dsh-browser/issues"
+  }
+}

@@ -1,0 +1,242 @@
+<img src="media/mark.svg" width="76" alt="">
+
+# DSH Browser
+
+DSH Browser adds a live browser panel to DeepSeek Harness. Follow a session,
+take over a tab to sign in, or review a payment request before approving it.
+Use an isolated preview to check a local website without sharing your browser
+cookies with it.
+
+**DSH Web** · **Linux x64** · **MIT** · **Release candidate**
+
+[Quick start](#quick-start) · [User guide](docs/USER-GUIDE.md) · [Release notes](CHANGELOG.md) · [Security and limitations](docs/SECURITY-REVIEW.md)
+
+![A local sample checkout paused for approval in DSH Web](media/checkout.png)
+
+**Explore the checkout demo.** Download the repository with **Code → Download ZIP**,
+extract it and open [media/demo.html](media/demo.html) in a browser. Keep the
+images in the same folder. The walkthrough uses screenshots of a simulated checkout and works offline.
+To reproduce the checkout after test setup, run
+`ONLY='sample checkout' npm run test:native`. The test rejects the payment.
+
+## Quick start
+
+Use DSH Web on Linux x64 with a Node.js version supported by your DSH
+installation. The plugin itself requires Node.js 22.13 or newer. The host
+supplies the DSH APIs. Chrome requires its usual system libraries.
+
+| DSH Web | Verification on Ubuntu 24.04 x64 with Node.js 24.24.0 |
+| --- | --- |
+| 0.3.0-rc.4 | Fresh install, startup and status API. Also tested UI on Linux x64. |
+| 0.3.0-rc.3 and 0.2.3-alpha.3 | Fresh install, startup and status API only |
+
+Choose the **plugin .tgz** from [Releases](https://github.com/ralphtchua/dsh-browser/releases).
+If no release is available, [build the package](#build-from-source).
+The source archive contains tests and maintenance tools for contributors.
+
+1. In **Plugins → Add plugin**, select the release archive by its path on the DSH host.
+2. Follow any restart prompt. Open **Settings → DSH Browser**.
+3. Choose **Install browser** or let the first browser session download Chrome
+   for Testing from Google. To use an existing Chromium-family executable,
+   select **Custom executable** and specify its path before starting a session.
+
+The archive includes the Playwright driver and its JavaScript dependencies.
+Chrome installs separately under `$DSH_HOME/browser-automation/browsers`.
+**Update browser** installs the release-pinned build after SHA-256 verification.
+New verified builds ship through plugin updates. For offline use, prepare a
+compatible browser in advance. Linux ARM64 provisioning is experimental.
+The web client is the tested target. Desktop compatibility is unverified.
+
+## Choosing permissions
+
+Open **Settings → DSH Browser → Approvals** to review the counts of global
+and site allowances and request exceptions. Settings prompt before saving
+broader access. Review any existing rules when upgrading.
+
+| Goal | Suggested setting | Tradeoff |
+| --- | --- | --- |
+| Stay signed in across tasks | Sign in manually in a workspace profile | Other conversations in that workspace share cookies |
+| Finish a long form | Try five minutes of step reuse | Later steps in the same session, workflow and origin can proceed without another prompt |
+| Repeat a trusted workflow | Allow only form steps on a specific host | The rule persists and includes subdomains |
+| Separate sensitive accounts | Use conversation profiles | More sign-ins |
+
+Keep final submissions on Ask. Detected payments always require approval.
+Explicit Ask and site rules take precedence over reuse. A page can receive
+input before submission. These checks cover plugin actions and cannot
+constrain separate tools with shell or network access.
+
+<details>
+<summary>View desktop approvals and mobile browser settings</summary>
+
+<img src="media/settings-desktop-approvals.png" alt="Standing permissions and approval rules" width="640">
+<img src="media/settings-mobile-browser.png" alt="Browser settings on a narrow screen" width="240">
+
+</details>
+
+## Defaults and upgrades
+
+See the [0.62 upgrade and rollback guide](docs/UPGRADING.md). Run
+`npm run install:dsh -- --check` from source to inspect the default
+runtime before installation. This check makes no changes.
+
+- Workspace isolation is the default. Matching older workspace profiles
+  can be reused in place. Newer profiles take precedence. No data is merged.
+- New installations ask before detected sign-ins, form steps, removals and
+  submissions. Existing explicit rules take precedence. The Approvals tab
+  offers older workspace users a confirmed shortcut to restore the previous
+  three default allowances.
+- Saved-login hints and unsandboxed fallback stay off unless enabled.
+  Optional local commands prepare a blank login file, register a desktop
+  icon or test a sandboxed launch. See the [security notes](docs/SECURITY-REVIEW.md).
+- Full-page JPEG captures are limited to 64 million pixels and 65,500 pixels
+  on each side. For larger pages use consecutive screens or an element.
+
+## Build from source
+
+Run `npm ci --ignore-scripts` and then `npm run package:verify` on Linux with GNU tar. Use the resulting `dist/dsh-browser-<version>.tgz`
+in the plugin manager. To install directly from source into an initialized
+web profile, stop DSH, back up the profile and run `npm run install:dsh`.
+This writes to `$DSH_HOME` (default `~/.dsh`) and provisions Chrome.
+Use `npm run install:dsh -- --no-browser` to skip provisioning during installation.
+Choose one installation method to avoid duplicate activation. The source installer
+can upgrade an existing local Browser archive in a standard pnpm 11 profile.
+See the [supported layouts and rollback steps](docs/UPGRADING.md).
+
+## Tests
+
+Use a dedicated DSH test installation with its own initialized web profile.
+From the checkout on Linux, after `npm ci`, make the host packages available
+to Node for integration tests. This local link is excluded from the release.
+
+```sh
+export DSH_INSTALL_DIR=/path/to/test-dsh
+export DSH_HOME="$DSH_INSTALL_DIR/.dsh"
+ln -s "$DSH_INSTALL_DIR/node_modules/@deepseek-ai" node_modules/@deepseek-ai
+"$DSH_INSTALL_DIR/node_modules/.bin/dsh" web --dump-config > /dev/null
+export DSH_BROWSER_TEST_BROWSERS="$DSH_HOME/browser-automation/browsers"
+node --input-type=module -e 'import { installManagedChromium } from "./lib/backend.js"; await installManagedChromium(process.env.DSH_BROWSER_TEST_BROWSERS)'
+# Required for the pnpm upgrade and rollback test
+export DSH_BROWSER_TEST_PNPM=/path/to/pnpm/bin/pnpm.cjs
+npm test
+npm run test:native
+```
+
+The pnpm test uses pnpm 11.25.0 in CI and skips without a configured CLI.
+Install a managed browser in the test home or point `DSH_BROWSER_TEST_BROWSERS`
+at a managed browser directory. To run the browser fixtures with system Chrome,
+set `DSH_BROWSER_TEST_BACKEND=chrome` and `CHROME` to the executable path.
+The window tests need a display or virtual display.
+
+`npm run test:native` runs the web UI with a mock model and a managed browser.
+It generates a fresh web profile from the host template in `.test-runtime`.
+It uses local ports 3181, 3198 and 3199. Keep logs, screenshots and test
+directories out of releases.
+
+## Tools
+
+| Tool | Purpose |
+|---|---|
+| `browser_controls` | Show the user a card for browser access, window controls and sign-in |
+| `browser_status` | Backend, profiles, your tabs, takeover state, workflows, image support |
+| `browser_tabs` | list / new / select / close your tabs (popups from your tabs are yours) |
+| `browser_preview` | Open workspace HTML in an isolated preview browser with optional local assets and a view in the side panel |
+| `browser_navigate` | URL (http/https), back, forward, reload |
+| `browser_observe` | Structured page observations, compact fields with `mode=form` (invalid fields first), text paging, and `mode=diagnostics` for workspace previews |
+| `browser_act` | click, double_click, fill, clear, type, select (native and custom dropdowns: searches and scrolls their lists, refuses an ambiguous partial match), date (types the field's own format or works the site's calendar), check, uncheck, press, hover, scroll, fill_form — always against the latest observation id |
+| `browser_upload` | Upload one authorized file (workspace or configured folders) with SHA-256 identity |
+| `browser_dialog` | Answer alert/confirm/prompt/beforeunload |
+| `browser_qa` | Inspect layout, contrast, keyboard navigation, motion and media in workspace previews |
+| `browser_screenshot` | Saves a JPEG of the viewport, one element, 2–4 consecutive screens (`screens`), or the full page. Use `attach: true` or omit it for visual inspection when the model supports image input and screenshot attachments are enabled. Use `attach: false` for a saved file only, or `marks: false` for a clean image. |
+| `browser_pointer` | Coordinate click/move/wheel from a fresh viewport screenshot |
+| `browser_wait` | Bounded waits: text, text_gone, url, navigation, download, dialog, human_return |
+| `browser_takeover` | Ask the user to take over a tab (sign-in without credentials, codes, CAPTCHAs, payments, visual controls) |
+| `browser_workflow` | Durable checkpoints, document hashes, submission attempts and outcomes |
+
+### Preview workspace HTML
+
+Call `browser_preview` with `{"path":"demo.html"}` for a standalone page. For a page
+with relative scripts, styles or images, put them in an output folder and pass
+`{"path":"dist/index.html","assets_dir":"dist"}`. The preview reads those files
+inside DSH Browser without starting an HTTP listener. Use the regular browser
+tools and the remote browser viewer with the resulting tab. Reload after edits
+and use `browser_observe` with `mode=diagnostics` for JavaScript errors,
+console warnings and failed asset loads.
+
+Each preview runs in a temporary browser profile of its own, with network
+access blocked and none of your sign-ins. In desktop mode that browser is its
+own window, so the page draws natively (WebGL and canvas on the GPU, at full
+frame rate) and takes your mouse and keyboard directly; without a desktop it
+runs headless and the remote browser viewer shows it. A conversation keeps one
+preview: opening another closes the earlier one.
+They serve regular, non-hidden files with supported web asset types, up to
+32 MiB per file. Bundle third-party assets locally. Closing the preview or
+disposing of its DSH session discards the profile and keeps the workspace files.
+
+### Preview a project's own web server
+
+For a project with a dev or start server (Vite, webpack, npm start), start the
+server as a background job and call `browser_preview` with
+`{"url":"http://127.0.0.1:5173/"}` (`query` adds URL parameters, as with
+`path`). Only `http://` addresses on this computer are accepted: `localhost`,
+`127.0.0.1`–`127.255.255.255` and `[::1]` (`0.0.0.0` means `127.0.0.1`).
+The page opens in the same offline preview browser, with the same GPU drawing,
+diagnostics and isolation from your sign-ins. DSH fetches each request from
+that one address on the page's behalf; requests to other sites or other ports
+are blocked and show in diagnostics. Redirects within the address are followed,
+redirects elsewhere are blocked, and WebSockets stay closed, so live reload
+(HMR) is off: reload the preview after edits. If nothing answers at the
+address, the preview reports that instead of opening a blank tab. A preview
+cannot move to another address; open a separate tab for other pages.
+
+## Architecture
+
+```
+DSH host process                                   worker process (one per profile)
+┌─────────────────────────────────────┐  IPC      ┌──────────────────────────────────────┐
+│ browser_* tools (dsh-tools)         │◄────────► │ Playwright MCP 0.0.83                │
+│ ownership, leases, observations     │           │   createConnection(config, () => ctx)│
+│ native approvals (dsh-user-approval)│           │ persistent Chromium context          │
+│ native attachments, workflow store  │           │   (playwright-core, same build)      │
+│ Settings page + takeover routes     │           │ narrow read-only page inspection     │
+│ (DSH route admission: signed in)    │           │ tab ids, downloads, user-input watch │
+└─────────────────────────────────────┘           └──────────────────────────────────────┘
+```
+
+**Backend.** Microsoft Playwright MCP is the browser backend, used through its
+official programmatic API `createConnection(config, contextGetter)` inside a
+worker process. The worker launches the persistent Chromium context itself
+(with the exact `playwright-core` build MCP depends on) and hands it to MCP.
+Site policies still apply. See the [security notes](docs/SECURITY-REVIEW.md) for launch settings and limitations.
+MCP provides the ARIA snapshots with element references and the ref-based
+actions (click, type, select, file chooser, dialogs, tabs, coordinate clicks).
+The worker adds only what MCP does not expose and the security model needs:
+stable unguessable tab ids (MCP addresses tabs by index, which shifts when tabs
+open or close), main-frame navigation counters for stale-observation checks,
+download capture with SHA-256, narrow read-only inspection used for action
+classification/approval fingerprints/validation messages, and detection of
+the user's own clicks and key presses in the window. MCP is in-process inside the worker; there
+is no MCP, CDP or VNC port. Only an allowlist of MCP tools is reachable, and
+never `browser_evaluate`, `browser_run_code_unsafe`, cookie, storage,
+network or console tools.
+
+**Page access.** The agent sees a short reason when the main document
+requires verification or authentication, denies access, rate limits requests
+or has a server error. The tab stays open. Browser never reloads a challenge
+on a timer, switches profiles or clears storage to resolve it. For essential
+steps the agent can request the existing takeover card. After Done, observe
+the page again to confirm the result. The status is per tab, kept in memory
+and excluded from workspace previews. Inline widgets and ordinary loading
+screens alone do not trigger a handoff.
+
+A verification response can also be automatic. Browser waits up to five
+seconds for it to clear, checking only the current document. It returns
+`verification_pending` if the check is unresolved. A clear human prompt
+and a visible, enabled control support `verification_required`. Waiting
+never clicks controls or starts another navigation. In Advanced settings,
+**Automatic verification wait (ms)** (`verificationWaitMs`) accepts 0 to
+15,000. Zero reports the current state immediately. Repeated observations
+of the same pending page do not start another wait.
+
+**Runtime.** Profiles, the managed Chromium, evidence, screenshots and
+checkpoints live in `$DSH_HOME/browser-automation/` (mode 0700), never in the
+plugin source. Browser processes get a minimal environment (no API keys).

@@ -1,0 +1,35 @@
+# Throwaway test profile for dsh-browser (scripted mock model; no real inference).
+- id: web-runtime
+  config:
+    openBrowser: false
+    printUrl: true
+    surfaceContext: true
+- id: llm-pi-ai
+  name: "@deepseek-ai/dsh-llm-pi-ai"
+  config:
+    providers:
+      mock:
+        apiKeyEnv: MOCK_LLM_KEY
+        api: openai-completions
+        baseURL: http://127.0.0.1:3199/v1
+        models:
+          - id: mock-text
+            name: mock-text
+            contextWindow: 64000
+            maxTokens: 4000
+            input: [ text ]
+          - id: mock-vision
+            name: mock-vision
+            contextWindow: 64000
+            maxTokens: 4000
+            input: [ text, image ]
+- id: agent-default-model
+  name: "@deepseek-ai/dsh-agent-default-model"
+  config:
+    provider: mock
+    model: mock-text
+- insert:
+    - id: browser-automation
+      name: 'dsh-browser'
+      config:
+        idleStopMinutes: 0
