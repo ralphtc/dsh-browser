@@ -201,6 +201,8 @@ test("a dropdown, date or colour field opens the remote page's own picker (Chrom
 test("a person's new tab and address bar answer at once; the address shows where it is going while it loads", { timeout: 60000 }, async () => {
 	const h = await setup();
 	try {
+		// Measure tab responsiveness after the browser has started.
+		await h.service.running("default");
 		let t0 = Date.now();
 		const { tabId, profile } = await h.service.humanNewTab("default", h.site.base + "/slow", "s1");
 		assert.ok(Date.now() - t0 < 1000, "a new tab answers before its page has loaded: " + (Date.now() - t0) + " ms");

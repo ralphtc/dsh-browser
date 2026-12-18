@@ -87,9 +87,13 @@ test("media samples decoded frames and restores position after success or invali
 	t.after(()=>h.teardown());
 	// Two seconds of solid green VP8, generated locally at 32x18 and 4 fps.
 	const bytes="GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQJChYECGFOAZwEAAAAAAAKiEU2bdLpNu4tTq4QVSalmU6yBoU27i1OrhBZUrmtTrIHWTbuMU6uEElTDZ1OsggEjTbuMU6uEHFO7a1OsggKM7AEAAAAAAABZAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAVSalmsCrXsYMPQkBNgIxMYXZmNjIuMy4xMDBXQYxMYXZmNjIuMy4xMDBEiYhAn0AAAAAAABZUrmvIrgEAAAAAAAA/14EBc8WIrOKN1k6H2qCcgQAitZyDdW5kiIEAhoVWX1ZQOIOBASPjg4QO5rKA4JCwgSC6gRKagQJVsIRVuYEBElTDZ/tzc59jwIBnyJlFo4dFTkNPREVSRIeMTGF2ZjYyLjMuMTAwc3PWY8CLY8WIrOKN1k6H2qBnyKFFo4dFTkNPREVSRIeUTGF2YzYyLjExLjEwMCBsaWJ2cHhnyKFFo4hEVVJBVElPTkSHkzAwOjAwOjAyLjAwMDAwMDAwMAAfQ7Z1QOPngQCjvYEAAIAQAwCdASogABIAAEcIhYWIhYSIAgICdaoD+AP6AghZDL0A/v1u8//itYdZxf+K3//TZPFXjP/piwCjlYEA+gCxAQAFEKwAGAAYWC/0AAhwAKOVgQH0ALEBAAUQrAAYABhYL/QACHAAo5WBAu4AsQEABRCsABgAGFgv9AAIcACjlYED6ACxAQAFEKwAGAAYWC/0AAhwAKOVgQTiALEBAAUQrAAYABhYL/QACHAAo5WBBdwAsQEABRCsABgAGFgv9AAIcACjlYEG1gCxAQAFEBAUYABhYL/QACHAABxTu2uRu4+zgQC3iveBAfGCAaPwgQM=";
-	h.file("video.html",'<video style="width:120px;height:240px;object-fit:cover" muted preload="auto" src="data:video/webm;base64,'+bytes+'"></video>');
+	h.file("video.html", `<span id="status"></span>
+		<video style="width:120px;height:240px;object-fit:cover" muted preload="auto"
+			onloadeddata="document.getElementById('status').textContent='First frame ready'"
+			src="data:video/webm;base64,${bytes}"></video>`);
 	const s=h.service,c=h.caller("media");
 	await s.openPreview(c,{path:"video.html"});
+	assert.match(await s.wait(c, { for: "text", value: "First frame ready", timeout_s: 5 }), /Text appeared/);
 	const run=async times=>JSON.parse((await qa(s,c,{action:"media",times})).text.split("\n")[1]);
 	const first=await run([.25,1.5]);
 	assert.equal(first.frames.length,2);

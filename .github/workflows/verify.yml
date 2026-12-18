@@ -70,7 +70,8 @@ jobs:
             trap 'chrome_profile | sudo apparmor_parser -R' EXIT
           fi
           npm run setup:local -- sandbox "$DSH_BROWSER_TEST_BROWSERS"
-          npm test
+          # Takeover tests open real browser windows.
+          xvfb-run -a npm test
           npm run test:native
 
   package:
