@@ -53,15 +53,22 @@ jobs:
           CHROME: /usr/bin/google-chrome
           DSH_BROWSER_TEST_BACKEND: chrome
         run: |
-          node --input-type=module -e 'import { installManagedChromium } from "./lib/backend.js"; await installManagedChromium(process.env.DSH_BROWSER_TEST_BROWSERS)'
-          # Native DSH also launches the managed build. Reuse the runner's installed
-          # Chrome sandbox helper only in this temporary browser directory.
-          helper=/opt/google/chrome/chrome-sandbox
-          test -x "$CHROME"
-          test -u "$helper"
-          managed=$(node --input-type=module -e 'import { managedChromium } from "./lib/backend.js"; console.log(managedChromium(process.env.DSH_BROWSER_TEST_BROWSERS).executable)')
-          test -x "$managed"
-          ln -s "$helper" "$(dirname "$managed")/chrome-sandbox"
+          "$CHROME" --version
+          node --input-type=module -e 'import { installManagedChromium } from "./lib/backend.js"; await installManagedChromium(process.env.DSH_BROWSER_TEST_BROWSERS, {onLine: console.log})'
+          # Native UI tests launch the verified managed binary as well. On Ubuntu,
+          # scope namespace access to that executable for this disposable job.
+          if [[ $(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null) == 1 ]]; then
+            managed=$(node --input-type=module -e 'import { managedChromium } from "./lib/backend.js"; console.log(managedChromium(process.env.DSH_BROWSER_TEST_BROWSERS).executable)')
+            if [[ ! "$managed" =~ ^/[a-zA-Z0-9_./-]+/browsers/chrome-for-testing-[0-9.]+/chrome-linux64/chrome$ || "$managed" != "$RUNNER_TEMP/browsers/"* || ! -x "$managed" ]]; then
+              echo "::error::Unexpected managed Chrome location: $managed"
+              exit 1
+            fi
+            chrome_profile() {
+              printf 'abi <abi/4.0>,\nprofile dsh-browser-ci "%s" flags=(unconfined) {\n  userns,\n}\n' "$managed"
+            }
+            chrome_profile | sudo apparmor_parser -a
+            trap 'chrome_profile | sudo apparmor_parser -R' EXIT
+          fi
           npm run setup:local -- sandbox "$DSH_BROWSER_TEST_BROWSERS"
           npm test
           npm run test:native
