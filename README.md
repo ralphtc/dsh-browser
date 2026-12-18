@@ -2,22 +2,49 @@
 
 # DSH Browser
 
-DSH Browser adds a live browser panel to DeepSeek Harness. Follow a session,
-take over a tab to sign in, or review a payment request before approving it.
-Use an isolated preview to check a local website without sharing your browser
-cookies with it.
+Watch an agent work in Chrome from **DeepSeek Harness**. Follow its tabs, take
+over when you need to sign in, and review sensitive actions before they run.
+Test a local web app in a separate browser profile with no access to your
+signed-in tabs.
 
 **DSH Web** · **Linux x64** · **MIT** · **Release candidate**
 
-[Quick start](#quick-start) · [User guide](docs/USER-GUIDE.md) · [Release notes](CHANGELOG.md) · [Security and limitations](docs/SECURITY-REVIEW.md)
+[Quick start](#quick-start) · [Try the demo](#try-the-demo) · [User guide](docs/USER-GUIDE.md) · [Release notes](CHANGELOG.md) · [Security](SECURITY.md)
 
-![A local sample checkout paused for approval in DSH Web](media/checkout.png)
+![DSH Browser reads Maya’s invitation in a sample inbox, saves an unsent reply, reopens it and measures the layout at two widths.](media/mail-demo.gif)
 
-**Explore the checkout demo.** Download the repository with **Code → Download ZIP**,
-extract it and open [media/demo.html](media/demo.html) in a browser. Keep the
-images in the same folder. The walkthrough uses screenshots of a simulated checkout and works offline.
-To reproduce the checkout after test setup, run
-`ONLY='sample checkout' npm run test:native`. The test rejects the payment.
+## Try the demo
+
+Open [the sample inbox](media/demo.html) from a local copy of this repository.
+It works offline. Drafts live in the current tab and disappear on reload.
+There is no mail account or send action.
+
+To try it with your own model, open this repository as a DSH workspace and give it this task.
+
+> Open `media/demo.html` in a browser preview. Find Maya’s design review
+> invitation. Draft a reply confirming the meeting time and what I’ll bring.
+> Save it without sending. Reopen it from Drafts and check the text.
+> Test the saved message at 1280 × 800 and 390 × 844. Report any horizontal
+> overflow and show me both screenshots.
+
+The replay uses Chrome captures from a scripted plugin test. The captions
+and pointer illustrate the steps. The test reads the controls, fills the
+reply, verifies the reopened draft and checks both layouts for horizontal
+overflow. No model or email service is required to reproduce it.
+
+<details>
+<summary>Run the browser test and save the original frames</summary>
+
+After [test setup](#tests), run the following from the repository root.
+
+```sh
+DSH_BROWSER_DEMO_FRAMES=1 node --test test/mail-demo.test.mjs
+```
+
+The test writes the screenshots to `.test-runtime/mail-demo/`. For the assertions
+alone, omit the environment variable.
+
+</details>
 
 ## Quick start
 
@@ -154,7 +181,7 @@ directories out of releases.
 
 ### Preview workspace HTML
 
-Call `browser_preview` with `{"path":"demo.html"}` for a standalone page. For a page
+Call `browser_preview` with `{"path":"media/demo.html"}` for a standalone page. For a page
 with relative scripts, styles or images, put them in an output folder and pass
 `{"path":"dist/index.html","assets_dir":"dist"}`. The preview reads those files
 inside DSH Browser without starting an HTTP listener. Use the regular browser

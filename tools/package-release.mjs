@@ -18,7 +18,7 @@ try {
 	}).trimEnd().split("\n");
 	const paths = new Set(list("-tzf"));
 	for (const path of paths) {
-		assert.match(path, /^package\/(?:(?:lib|locale|docs|node_modules)\/|(?:package\.json|LICENSE|(?:README|SECURITY|CONTRIBUTING|CHANGELOG)\.md|media\/(?:mark\.svg|demo\.html|checkout\.png|settings-desktop-approvals\.png|settings-mobile-browser\.png)|cordis\.patch\.yml|tools\/(?:install-into-dsh|profile-locks)\.mjs)$)/);
+		assert.match(path, /^package\/(?:(?:lib|locale|docs|node_modules)\/|(?:package\.json|LICENSE|(?:README|SECURITY|CONTRIBUTING|CHANGELOG)\.md|media\/(?:mark\.svg|demo\.html|mail-demo\.gif|settings-desktop-approvals\.png|settings-mobile-browser\.png)|cordis\.patch\.yml|tools\/(?:install-into-dsh|profile-locks)\.mjs)$)/);
 		assert.doesNotMatch(path, /(?:^|\/)(?:\.\.|@deepseek-ai|\.git|\.env(?:\..*)?|\.test-runtime|\.dsh-browser)(?:\/|$)/);
 	}
 	for (const entry of list("-tvzf")) assert.match(entry, /^[-d]/, "Unexpected link or special file");

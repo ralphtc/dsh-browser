@@ -1,23 +1,182 @@
 <!doctype html>
 <html lang="en">
+<head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; style-src 'unsafe-inline'">
-<title>DSH Browser | Local walkthrough</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>Folio Mail · DSH Browser demo</title>
 <style>
-body{margin:3rem auto;width:min(94%,1080px);background:#102636;color:white;font:1rem/1.55 system-ui}
-header{display:flex;align-items:center;gap:1rem}h1{font-size:1.65rem}summary{cursor:pointer;font-weight:650;color:#61e3cc;padding:1rem 0}details{border-top:1px solid #415663}
-details img{display:block;max-width:100%;height:auto;border-radius:12px;margin:1rem auto}p{max-width:72ch}
+*{box-sizing:border-box}
+:root{font:16px/1.45 system-ui,sans-serif;color:#152e3d;background:#edf3f5;--teal:#0a685e;--rule:#dde6e9;--muted:#506677}
+body{margin:0}
+button,textarea{font:inherit;color:inherit}
+button{cursor:pointer;background:transparent;border:0;border-radius:10px;padding:10px 14px;font-weight:600;min-height:44px}
+button:hover{background:#eff6f5}
+:focus-visible{outline:3px solid #0a789d;outline-offset:2px}
+button:disabled{cursor:default;opacity:.55}
+[hidden]{display:none!important}
+.app{max-width:1080px;margin:auto;background:white;min-height:100vh}
+header,nav,.row,.sender,.bar,.event,.brand{display:flex;align-items:center;gap:12px}
+header{height:78px;border-bottom:1px solid var(--rule);padding:0 32px;justify-content:space-between}
+.brand{font-weight:750;font-size:23px;letter-spacing:-.9px;gap:9px}
+.brand svg{width:36px;height:36px}
+nav{gap:5px}
+nav button[aria-pressed=true]{background:#dff5ef;color:#105c53}
+.label{font-size:12px;color:#526978;letter-spacing:1.1px;text-transform:uppercase;font-weight:700}
+main{padding:28px 38px;max-width:900px;margin:auto}
+h1{font-size:30px;letter-spacing:-1.1px;line-height:1.16;margin:0}
+.bar{justify-content:space-between;gap:8px}
+small,time,.fine{font-size:14px;color:var(--muted)}
+.list{margin:22px 0;border-top:1px solid var(--rule)}
+.row{text-align:left;width:100%;border-radius:0;border-bottom:1px solid var(--rule);font-weight:400;padding:20px 8px;gap:17px}
+.row span:nth-child(2){flex:1;min-width:0}
+.row strong,.row small{display:block}
+.row strong{font-size:18px;margin-bottom:3px}
+.row small{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:16px}
+.avatar{flex:none;display:grid;place-items:center;width:48px;height:48px;border-radius:50%;background:#ffdfbf;color:#783d1b;font-weight:750}
+.avatar.violet{background:#dadffc;color:#3e438a}
+.avatar.mint{background:#c6ece1;color:#155e56}
+.avatar.rose{background:#f9d9e5;color:#824661}
+.sender{margin:22px 0 14px}
+.sender time{margin-left:auto}
+article p{margin:0 0 18px;font-size:17px;max-width:60ch}
+.event{position:relative;isolation:isolate;overflow:hidden;background:#e0f3f1;border-radius:14px;padding:16px 20px;gap:16px;margin:16px 0 22px;min-height:94px}
+.event svg{position:absolute;right:0;height:100%;width:44%;z-index:-1}
+.date{display:grid;place-items:center;background:white;border-radius:10px;min-width:54px;padding:6px;line-height:1.2;font-weight:750;font-size:22px}
+.date small{font-size:11px;letter-spacing:1px;color:var(--teal)}
+.event strong{display:block;font-size:18px}
+.primary{background:var(--teal);color:white;padding:10px 22px}
+.primary:hover{background:#074e47}
+.box{border:1px solid #b3c9cd;border-radius:14px;padding:14px 18px}
+textarea{resize:vertical;display:block;width:100%;margin:8px 0 11px;border:0;min-height:62px;background:#fff}
+#receipt{margin-top:14px}.saved{color:var(--teal);font-weight:650}
+#copy{overflow-wrap:anywhere;white-space:pre-wrap;margin:15px 0 0}
+#guide{margin-top:24px;font-size:15px;color:var(--muted)}
+@media(max-width:640px){
+header{height:auto;padding:14px 17px;flex-wrap:wrap;gap:7px}
+.brand{font-size:18px;gap:6px}.brand svg{width:27px;height:27px}
+.label{display:none}
+nav button{font-size:14px;padding:8px}
+main{padding:22px 17px}.row{gap:10px;padding:16px 2px}.row strong{font-size:16px}
+.row small,small,time,.fine{font-size:13px}
+.avatar{width:38px;height:38px;font-size:14px}
+h1{font-size:24px}article p{font-size:16px}
+.event{padding:12px;gap:10px}.event strong{font-size:16px}.event{padding-right:26%}.event svg{width:30%;mask-image:linear-gradient(to right,transparent,black 32%)}
+.event .fine{font-size:13px}.box{padding:12px}
+.bar{flex-wrap:wrap}#guide{font-size:14px}
+}
 </style>
-<header><img src="mark.svg" width="60" alt=""><h1>DSH Browser</h1></header>
-<p>Explore a sample checkout in DSH Web. These are local screenshots from a scripted test. No accounts, model, or network connection needed.</p>
-<details open><summary>01　Check the destination and amount</summary>
-The agent has reached Send payment. Review the action in chat. Reject keeps the order unsent. Allow once authorizes this attempt only.
-<img src="checkout.png" alt="Checkout paused with a five dollar payment awaiting approval"></details>
-<details><summary>02　Choose which steps can run unattended</summary>
-Open Approvals to check standing permissions. On a trusted form, allow intermediate steps for that site and leave final submission on Ask.
-<img src="settings-desktop-approvals.png" alt="Approval categories and standing permissions"></details>
-<details><summary>03　Review the browser on mobile</summary>
-Leave fallback without Chrome’s sandbox off for everyday browsing.
-<img width="390" src="settings-mobile-browser.png" alt="Mobile browser configuration with sandbox fallback disabled"></details>
+</head>
+<body>
+<div class="app">
+<header>
+<div class="brand"><svg viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="11" fill="#0a685e"/><path d="M7 12l11 8 11-8v12a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2z" fill="#98f2d7"/><path d="M7 10h22L18 18z" fill="#fff"/></svg>Folio</div>
+<nav aria-label="Folders"><button id="inbox">Inbox</button><button id="drafts">Drafts</button></nav>
+<span class="label">Sample mailbox</span>
+</header>
+<main>
+<section id="folder">
+<div class="bar"><h1 id="heading">Inbox</h1><span class="fine" id="count"></span></div>
+<div class="list" id="messages"></div>
+<p id="guide">Try it yourself. Find Maya’s invitation, draft a reply and check Drafts. Nothing leaves this tab. Reload to reset.</p>
+</section>
+<article hidden>
+<h1 id="subject"></h1>
+<div class="sender"><span class="avatar" id="initials"></span><div><strong id="name"></strong><br><small>to me</small></div><time id="time"></time></div>
+<p id="body"></p>
+<div class="event" id="invite">
+<div class="date"><small>MAY</small>14</div>
+<div><strong>Design review</strong><span class="fine">Wed, 10:30 – 11:00 AM</span></div>
+<svg viewBox="0 0 320 100" preserveAspectRatio="xMaxYMid slice" aria-hidden="true">
+<circle cx="245" cy="39" r="26" fill="#ffa864"/>
+<path d="M0 100Q60 99 116 54T233 58T320 38V100Z" fill="#97d8cc"/>
+<path d="M75 100Q121 91 171 64T263 66T320 67V100Z" fill="#409e93"/>
+<path d="M160 100Q190 89 224 88T320 53V100Z" fill="#10655f"/>
+<path d="M290 93V32l-12 28h6l-11 18h13v15M263 96V53l-9 17h5l-9 14h10v12" fill="#104840"/>
+</svg>
+</div>
+<button id="reply" class="primary">Reply</button>
+<section id="editor" class="box" hidden>
+<label for="text" id="to"></label>
+<textarea id="text" aria-label="Reply text" rows="2" placeholder="Write a reply…" maxlength="1200"></textarea>
+<div class="bar"><span class="fine">Local draft only</span><button id="save" class="primary" disabled>Save draft</button></div>
+</section>
+<section id="receipt" class="box" hidden>
+<div class="bar"><span class="saved" role="status">✓ Draft saved</span><span class="fine">Not sent</span></div>
+<p id="copy"></p>
+</section>
+</article>
+</main>
+</div>
+<script>
+const mail = [
+  ['Leo Park','Updated icons','9:42 AM','The new app icons are ready to review.'],
+  ['Maya Chen','Design review','9:18 AM','Can you join the design review on Wednesday at 10:30 AM? Please bring the mobile prototype.'],
+  ['Kai Bell','Field notes','8:50 AM','I added our observations from the field study.'],
+  ['Ira West','Workshop recap','8:15 AM','Thanks for sharing your sketches at the workshop.']
+];
+const drafts = new Map();
+const el = id => document.getElementById(id);
+const initials = name => name.split(' ').map(part => part[0]).join('');
+let current;
+const avatar = item => 'avatar ' + ['', 'violet', 'mint', 'rose'][mail.indexOf(item)];
+function showFolder(saved) {
+  el("guide").hidden = saved;
+  el('folder').hidden = false;
+  document.querySelector('article').hidden = true;
+  el('heading').textContent = saved ? 'Drafts' : 'Inbox';
+  el('inbox').setAttribute('aria-pressed', !saved);
+  el('drafts').setAttribute('aria-pressed', saved);
+  const messages = el('messages');
+  messages.replaceChildren();
+  for (const item of mail) {
+    if (saved && !drafts.has(item)) continue;
+    const [name,subject,time] = item;
+    const button = document.createElement('button');
+    button.className = 'row';
+    button.setAttribute('aria-label', (saved ? 'To ' : '') + name + ' · ' + subject);
+    button.innerHTML = '<span class="avatar" aria-hidden="true"></span><span><strong></strong><small></small></span><time></time>';
+    button.firstChild.textContent = initials(name);
+    button.firstChild.className = avatar(item);
+    button.querySelector('strong').textContent = saved ? 'To '+name : name;
+    button.querySelector('small').textContent = saved ? 'Re: '+subject+' · '+drafts.get(item) : subject;
+    button.lastChild.textContent = saved ? 'Draft' : time;
+    button.onclick = () => openMessage(item);
+    messages.append(button);
+  }
+  const n = messages.childElementCount;
+  el('count').textContent = n === 1 ? '1 message' : n+' messages';
+  if (!n) messages.textContent = 'No saved drafts yet.';
+}
+function openMessage(item) {
+  current = item;
+  el("initials").className = avatar(item);
+  const [name,subject,time,body] = item;
+  el('folder').hidden = true;
+  document.querySelector('article').hidden = false;
+  for (const [id,value] of Object.entries({name,subject,time,body,initials:initials(name),to:'To '+name})) el(id).textContent = value;
+  el('invite').hidden = item !== mail[1];
+  el('editor').hidden = true;
+  el('receipt').hidden = !drafts.has(item);
+  el('copy').textContent = drafts.get(item) || '';
+  el('reply').textContent = drafts.has(item) ? 'Edit draft' : 'Reply';
+  el('reply').hidden = false;
+}
+el('inbox').onclick = () => showFolder(false);
+el('drafts').onclick = () => showFolder(true);
+el('reply').onclick = () => {
+  el('receipt').hidden = el('reply').hidden = true;
+  el('editor').hidden = false;
+  el('text').value = drafts.get(current) || '';
+  el('save').disabled = !el('text').value.trim();
+  el('text').focus();
+};
+el('text').oninput = () => { el('save').disabled = !el('text').value.trim(); };
+el('save').onclick = () => {
+  drafts.set(current,el('text').value.trim());
+  openMessage(current);
+};
+showFolder(false);
+</script>
+</body>
 </html>

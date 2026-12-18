@@ -8,8 +8,9 @@ installation and documentation. Browser runtime behavior is unchanged from rc.3.
 - The source installer stages supported pnpm upgrades offline and checks a
   frozen reinstall before replacing files. It keeps a rollback copy of
   previous lockfiles, package metadata and Browser files.
-- The installation archive includes the offline walkthrough, screenshots
-  and security instructions. Package checks verify the linked files.
+- The offline mailbox demo shows a draft being saved and reopened in Chrome.
+  A browser test checks the saved text and desktop and phone layouts.
+  Package checks verify the linked demo, screenshots and security instructions.
 - Use the DSH plugin manager for new installations or custom profiles.
   Select the plugin `.tgz` on the DSH host. Chrome downloads separately on
   first use unless a compatible browser is already available.
