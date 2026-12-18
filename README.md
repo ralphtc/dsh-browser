@@ -11,7 +11,10 @@ signed-in tabs.
 
 [Quick start](#quick-start) · [Try the demo](#try-the-demo) · [User guide](docs/USER-GUIDE.md) · [Release notes](CHANGELOG.md) · [Security](SECURITY.md)
 
-![DSH Browser reads Maya’s invitation in a sample inbox, saves an unsent reply, reopens it and measures the layout at two widths.](media/mail-demo.gif)
+![DSH Web in light mode. Tool calls appear in chat as the browser panel opens Maya’s invitation, saves an unsent reply and checks desktop and mobile layouts.](media/mail-demo.gif)
+
+*Recorded in DSH Web with a scripted model. DSH Browser performs the actions
+in Chrome. The local address, session ID and test metrics are hidden.*
 
 ## Try the demo
 
@@ -27,13 +30,12 @@ To try it with your own model, open this repository as a DSH workspace and give 
 > Test the saved message at 1280 × 800 and 390 × 844. Report any horizontal
 > overflow and show me both screenshots.
 
-The replay uses Chrome captures from a scripted plugin test. The captions
-and pointer illustrate the steps. The test reads the controls, fills the
-reply, verifies the reopened draft and checks both layouts for horizontal
-overflow. No model or email service is required to reproduce it.
+The standalone test runs the same workflow without a model or mail service.
+It checks the reopened draft against the original reply and measures
+horizontal overflow at both sizes.
 
 <details>
-<summary>Run the browser test and save the original frames</summary>
+<summary>Run the browser test and save the page screenshots</summary>
 
 After [test setup](#tests), run the following from the repository root.
 
