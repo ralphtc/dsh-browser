@@ -1,9 +1,9 @@
 # Security reports
 
 Use **Security → Report a vulnerability** on
-[the official repository](https://github.com/ralphtchua/dsh-browser/security)
+[the official repository](https://github.com/ralphtc/dsh-browser/security)
 when the option is available. If it is missing, open a
-[request for a private contact](https://github.com/ralphtchua/dsh-browser/issues/new?title=Private%20security%20contact&body=Please%20provide%20a%20private%20reporting%20channel.).
+[request for a private contact](https://github.com/ralphtc/dsh-browser/issues/new?title=Private%20security%20contact&body=Please%20provide%20a%20private%20reporting%20channel.).
 Include only the request for a contact. Wait for a private channel before
 sharing any technical details. Keep reports out of issues, discussions and
 pull requests until coordinated disclosure.
