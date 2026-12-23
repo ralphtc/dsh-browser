@@ -72,10 +72,23 @@ a tab with unsaved changes is marked •.
     (through Tailscale, a phone away from home) and sharp pictures here and
     on the home network; *Sharp* always sends pictures, *Video* always
     video. Video takes a fraction of a slow link (about a seventh while
-    scrolling text); once the page is still, a sharp picture replaces the
-    video picture. It needs ffmpeg on the computer DSH runs on (with an
+    scrolling text); when the page stops moving, a sharp picture replaces
+    the video unless Low data is active. It needs ffmpeg on the computer DSH runs on (with an
     NVIDIA GPU, its encoder; else x264) and a browser that decodes H.264
     (current Chrome, Edge, Safari, Firefox); without either, pictures.
+  - **View options → Live view** remembers your choice in this browser for
+    this site. *Auto* uses *Low data* when your browser reports a slow
+    connection or requests data saving. If your phone doesn't report network
+    conditions, select *Low data* manually. *Full quality* keeps the usual
+    picture settings even on a slow connection.
+  - *Low data* requests smaller pictures and checks tab status less often.
+    Choose **Load sharp frame** for a single detailed picture. If someone
+    watches the same tab at full quality, both viewers share the higher
+    resolution. Each viewer keeps its own frame limit.
+  - **Frame limit** caps live delivery from 5 to 30 fps. *Auto* uses 10 fps
+    in Low data, or 5 fps when the browser reports 3G or slower. Otherwise
+    the stream adapts as usual. The display pauses when the viewer is hidden
+    and resumes when you return. The page and agent keep running.
   - Page zoom is remembered per site on each device, as in Chrome; while a
     site is zoomed, its zoom shows in the address bar (click it to go back
     to 100%).

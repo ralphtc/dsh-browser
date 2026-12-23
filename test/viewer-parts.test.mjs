@@ -17,13 +17,15 @@ async function openViewer(t, { tabs, downloads = [], phone = false } = {}) {
 			{ tabId: "t1", url: "https://shop.example.test/cart?x=1", title: "Cart", icon: "aaaaaaaaaaaaaaaa", navSeq: 1, owner: "you" },
 			{ tabId: "t2", url: "http://news.example.test/today", title: "News", navSeq: 1, owner: "you", loading: true, progress: 0.3 },
 		],
-		downloads, actions: [], uploads: [], suggest: [],
+		downloads, actions: [], uploads: [], suggest: [], reads: [],
 		reply: null, // (body) => answer for /api/action, or undefined for { ok: true }
 	};
 	const server = createServer(async (req, res) => {
 		const url = new URL(req.url, "http://localhost");
+		fixture.reads.push(url);
 		const sendJson = (data, status = 200) => { res.writeHead(status, { "content-type": "application/json" }); res.end(JSON.stringify(data)); };
 		switch (url.pathname) {
+			case "/dock": res.writeHead(200, { "content-type": "text/html" }); return res.end('<iframe style="display:none" src="/viewer?tab=t1&surface=dock"></iframe>');
 			case "/viewer": res.writeHead(200, { "content-type": "text/html" }); return res.end(VIEWER_HTML);
 			case "/api/status": return sendJson({ ok: true, defaultProfile: "default", downloads: fixture.downloads, profiles: [{ name: "default", state: "running", tabs: fixture.tabs }] });
 			case "/api/frame": res.writeHead(200, { "content-type": "image/jpeg", "x-browser-nav": "1", "x-viewport": "800x550", etag: '"' + url.searchParams.get("tab") + '"' }); return res.end(JPEG);
@@ -71,6 +73,27 @@ test("the tab strip shows each tab's title and site icon (a spinner while loadin
 	assert.equal(await page.locator("#progress.on").count(), 1, "the progress bar shows");
 	await page.getByRole("button", { name: "Stop loading" }).click();
 	assert.ok(await waitAction(inputOf("stop")), "stop goes to the page");
+});
+
+test("the loading bar never slides back: a load shown as the last one ends, or one that is less far, begins from the left", { timeout: 30000 }, async (t) => {
+	const tab = (id, more) => ({ tabId: id, url: "https://" + id + ".example.test/", title: id, navSeq: 1, owner: "you", ...more });
+	const { page } = await openViewer(t, { tabs: [tab("t1"), tab("far", { loading: true, progress: 0.8 }), tab("near", { loading: true, progress: 0.1 })] });
+	// Every frame's width in percent while the bar is visible.
+	await page.evaluate(() => {
+		const bar = document.getElementById("progress"), fill = bar.firstElementChild; window.seen = [];
+		const frame = () => { if (bar.classList.contains("on")) window.seen.push(fill.getBoundingClientRect().width / bar.clientWidth * 100); requestAnimationFrame(frame); };
+		frame();
+	});
+	const open = (n) => page.evaluate((k) => document.querySelectorAll('[role="tab"]')[k].click(), n);
+	const width = (low, high) => page.waitForFunction(([a, b]) => { const w = window.seen.at(-1); return w > a && w < b; }, [low, high], { timeout: 5000 });
+	const slidBack = () => page.evaluate(() => { const s = window.seen.splice(0); return s.filter((w, i) => i && w > 12 && w < s[i - 1] - 0.5).map(Math.round); });
+	await open(1); await width(79, 81);
+	await open(2); await width(9, 11);
+	assert.deepEqual(await slidBack(), [], "from a tab at 80% to one at 10%");
+	await open(1); await width(79, 81);
+	await open(0); await width(90, 101); // the finished bar is still closing
+	await open(2); await width(9, 11);
+	assert.deepEqual(await slidBack(), [], "from a finished load to a new one");
 });
 
 test("a browser's shortcuts: F5 and Ctrl+R reload, Alt+arrows go back and forward, Ctrl+L goes to the address bar, Ctrl+= zooms the page", { timeout: 30000 }, async (t) => {
@@ -347,4 +370,48 @@ test("resizing the window resizes the page (while it is being resized, too) but 
 	assert.equal(sizes().at(-1)[0], 1180, "and the final size last");
 	assert.ok(new Set(streams).size <= 1, "the stream kept its size limits: " + JSON.stringify(streams));
 	fixture.reply = reply;
+});
+
+test("phone stream preferences survive reload, respect the network and pause in a collapsed dock", { timeout: 30000 }, async t => {
+	const { page, fixture } = await openViewer(t, { phone: true });
+	const reads = path => fixture.reads.filter(url => url.pathname === "/api/" + path);
+	const stream = () => reads("stream").at(-1).searchParams;
+	assert.equal(stream().get("lite"), null);
+	await page.locator("#viewbtn").click();
+	await page.locator("#data-mode").selectOption("lite");
+	await page.locator("#frame-limit").selectOption("5");
+	assert.ok(await page.locator("#detail-once").isVisible());
+	await page.reload();
+	await page.locator("#frame").waitFor({ state: "visible" });
+	assert.equal(stream().get("fps"), "5");
+	assert.equal(stream().get("lite"), "1");
+	assert.equal(stream().get("q"), "52");
+	assert.ok(Number(stream().get("mw")) <= 960 && Number(stream().get("mh")) <= 960);
+	assert.equal(reads("frame").at(-1).searchParams.get("q"), "52");
+	await page.locator("#viewbtn").click();
+	await page.locator("#detail-once").click();
+	await page.waitForTimeout(350);
+	assert.ok(reads("frame").some(url => url.searchParams.get("q") === "86"), "detail is available on demand");
+	await page.addInitScript(() => {
+		localStorage.removeItem("dshBrowserFrameLimit");
+		localStorage.removeItem("dshBrowserDataMode");
+		Object.defineProperty(navigator, "connection", { value: { effectiveType: "3g" } });
+	});
+	await page.reload();
+	await page.locator("#frame").waitFor({ state: "visible" });
+	assert.equal(stream().get("fps"), "5");
+	assert.equal(stream().get("lite"), "1");
+	await page.goto(new URL("/dock", page.url()).href);
+	const panel = page.locator("iframe");
+	const toggle = visible => panel.evaluate((el, on) => { el.style.display = on ? "block" : "none"; }, visible);
+	await toggle(true);
+	await page.frameLocator("iframe").locator("#frame").waitFor({ state: "visible", timeout: 5000 });
+	await toggle(false);
+	await page.waitForTimeout(400);
+	const before = fixture.reads.length;
+	await page.waitForTimeout(3300);
+	assert.equal(fixture.reads.length, before, "no frames, status or resize reads when clipped");
+	await toggle(true);
+	await page.waitForTimeout(500);
+	assert.ok(fixture.reads.length > before);
 });

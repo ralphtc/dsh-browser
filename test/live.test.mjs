@@ -308,3 +308,45 @@ test("tab sizes: a person's tab fills the window at its page zoom; an agent's ke
 		assert.equal(inStep.width, own.width, "before the agent's step, back to its width");
 	} finally { h.service.agentBusy = previousBusy; await h.teardown(); }
 });
+
+test("a capped phone coalesces frames ahead of encoding without slowing the desktop", async () => {
+	const c = clock(), live = new LiveStreams({ now: c.now, timers: c.timers });
+	const tab = { tabId: "t1", profile: "p", navSeq: 3 };
+	const desktop = new FakeRes(), phone = new FakeRes(), full = control(), reduced = control();
+	full.capture = reduced.capture = async () => null;
+	const a = await live.open(tab, desktop, full);
+	const b = await live.open(tab, phone, reduced, { lite: true, fps: 5 });
+	assert.deepEqual(reduced.starts, []);
+	for (let i = 1; i <= 60; i++) {
+		live.onFrame(frame(i, 8192));
+		live.ack(a, i); live.ack(b, i);
+		c.advance(20);
+	}
+	assert.equal(desktop.frames().length, 60);
+	assert.equal(phone.frames().length, 7);
+	assert.equal(phone.frames().at(-1).header.seq, 60, "the last update is delivered even if the page stops drawing");
+	desktop.end();
+	assert.equal(reduced.starts.length, 1);
+	live.onFrame(frame(61));
+	phone.end(); c.advance(4000);
+	assert.equal(phone.frames().length, 7);
+	assert.equal(reduced.stops, 1);
+	assert.equal(live.byId.size, 0);
+});
+
+test("a lone capped viewer paces Chrome and a navigation drops queued old images", async () => {
+	const c = clock(), live = new LiveStreams({ now: c.now, timers: c.timers });
+	const ctl = control(), res = new FakeRes();
+	ctl.capture = async () => null;
+	const id = await live.open({ tabId: "t1", profile: "p", navSeq: 3 }, res, ctl, { lite: true, fps: -5 });
+	live.onFrame(frame(1)); live.ack(id, 1); c.advance(99);
+	assert.equal(ctl.acks.length, 0);
+	c.advance(1); assert.deepEqual(ctl.acks, [1]);
+	live.onFrame(frame(2)); live.onFrame(frame(3));
+	live.onEvent("navigated", { tabId: "t1", navSeq: 4 });
+	c.advance(200);
+	assert.deepEqual(res.frames().map(f => f.header.seq), [1, 2]);
+	live.onFrame({ ...frame(4), navSeq: 4 });
+	assert.equal(res.frames().at(-1).header.seq, 4);
+	res.end();
+});

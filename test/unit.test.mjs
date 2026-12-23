@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, rmSync, readFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readdirSync, writeFileSync, symlinkSync, rmSync, readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { actionFingerprint, classifyActivation, classifyDialog, classifyNavigation, compileHints, describeForApproval, displayUrl, sanitizeUrl, scrubText } from "../lib/policy.js";
@@ -372,4 +372,36 @@ test("compact queries surface iframe matches ahead of long URLs and form mode pr
 	assert.ok(form.text.indexOf("e3 combobox") < form.text.indexOf("e2 textbox"));
 	assert.match(form.text, /INVALID/);
 	assert.doesNotMatch(form.text, /link "Next"/);
+});
+
+test("download completion waits for the reserved file to be replaced and honors the size limit", async t => {
+	const { readCompletedDownload } = await import("../lib/worker.js");
+	const dir = tmp();
+	t.after(() => rmSync(dir, { recursive: true, force: true }));
+	const file = join(dir, "report.txt");
+	writeFileSync(file, "");
+	assert.equal((await readCompletedDownload(file, 0, 1024)).content.length, 0);
+	const pending = readCompletedDownload(file, 5, 1024);
+	const timer = setTimeout(() => writeFileSync(file, "ready"), 50);
+	t.after(() => clearTimeout(timer));
+	const { info, content } = await pending;
+	assert.equal(info.size, 5);
+	assert.equal(content.toString(), "ready");
+	assert.equal((await readCompletedDownload(file, 5, 4)).content, undefined);
+	writeFileSync(file, "");
+	await assert.rejects(readCompletedDownload(file, 5, 1024), /did not finish/);
+});
+
+test("restoring a staged download never replaces a completed file with its placeholder", async t => {
+	const { restoreStagedFile } = await import("../lib/worker.js");
+	const dir = tmp();
+	t.after(() => rmSync(dir, { recursive: true, force: true }));
+	const stage = join(dir, "staged"), file = join(dir, "report.txt");
+	writeFileSync(stage, "ready");
+	await restoreStagedFile(stage, file);
+	assert.equal(readFileSync(file, "utf8"), "ready");
+	writeFileSync(stage, "");
+	await restoreStagedFile(stage, file);
+	assert.equal(readFileSync(file, "utf8"), "ready");
+	assert.deepEqual(readdirSync(dir), ["report.txt"]);
 });
