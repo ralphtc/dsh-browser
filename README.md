@@ -99,7 +99,7 @@ supplies the DSH APIs. Chrome requires its usual system libraries.
 | 0.3.0-rc.4 | 0.63.0-rc.4 | Fresh install, startup, status API and native UI |
 | 0.3.0-rc.3 and 0.2.3-alpha.3 | 0.63.0-rc.4 | Fresh install, startup and status API only |
 
-Choose the **plugin .tgz** from [Releases](https://github.com/ralphtchua/dsh-browser/releases).
+Choose the **plugin .tgz** from [Releases](https://github.com/ralphtc/dsh-browser/releases).
 If no release is available, [build the package](#build-from-source).
 The source archive contains tests and maintenance tools for contributors.
 

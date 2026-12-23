@@ -153,18 +153,22 @@ test("pnpm upgrade rolls back both locks on failure and survives frozen reinstal
 	assert.match(failed.log, /Unexpected profile entry/);
 	assert.deepEqual(capture(), baseline);
 	run("--frozen-lockfile");
+	const beforeUpgrade = capture();
 	rmSync(patch);
 	const result = install(repo, home);
 	assert.equal(result.status, 0, result.log);
 	const backup = result.log.match(/Rollback directory (.+)/)[1];
 	for (const [index, path] of locks.entries()) {
-		assert.equal(readFileSync(join(backup, path.replaceAll("/", "__")), "utf8"), baseline[index]);
-		assert.notEqual(load(path), baseline[index]);
+		assert.equal(readFileSync(join(backup, path.replaceAll("/", "__")), "utf8"), beforeUpgrade[index]);
+		assert.notEqual(load(path), beforeUpgrade[index]);
 	}
 	assert.equal(load(locks[0]), load(locks[1]));
 	const upgraded = capture();
 	assert.equal(upgraded.at(-1), baseline.at(-1));
 	assert.equal(JSON.parse(upgraded.at(-2)).version, JSON.parse(readFileSync(join(repo, "package.json"))).version);
 	run("--frozen-lockfile");
-	assert.deepEqual(capture(), upgraded);
+	// pnpm 11 can reorder hoistedLocations when it rewrites .modules.yaml.
+	const afterReinstall = capture();
+	const comparable = files => files.map((text, index) => locks[index] === "node_modules/.modules.yaml" ? JSON.parse(text) : text);
+	assert.deepEqual(comparable(afterReinstall), comparable(upgraded));
 });

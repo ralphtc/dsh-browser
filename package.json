@@ -94,12 +94,12 @@
     "playwright-core",
     "yauzl"
   ],
-  "homepage": "https://github.com/ralphtchua/dsh-browser#readme",
+  "homepage": "https://github.com/ralphtc/dsh-browser#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/ralphtchua/dsh-browser.git"
+    "url": "git+https://github.com/ralphtc/dsh-browser.git"
   },
   "bugs": {
-    "url": "https://github.com/ralphtchua/dsh-browser/issues"
+    "url": "https://github.com/ralphtc/dsh-browser/issues"
   }
 }
