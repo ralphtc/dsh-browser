@@ -9,7 +9,7 @@ signed-in tabs.
 
 **DSH Web** · **Linux x64** · **MIT** · **Release candidate**
 
-[Quick start](#quick-start) · [Try the demo](#try-the-demo) · [User guide](docs/USER-GUIDE.md) · [Release notes](CHANGELOG.md) · [Security](SECURITY.md)
+[Quick start](#quick-start) · [Try the demo](#try-the-demo) · [Mobile viewing](#mobile-viewing) · [User guide](docs/USER-GUIDE.md) · [Release notes](CHANGELOG.md) · [Security](SECURITY.md)
 
 ![DSH Web in light mode. Tool calls appear in chat as the browser panel opens Maya’s invitation, saves an unsent reply and checks desktop and mobile layouts.](media/mail-demo.gif)
 
@@ -48,16 +48,56 @@ alone, omit the environment variable.
 
 </details>
 
+## Mobile viewing
+
+On a metered connection, open **View options** in the browser panel and
+choose **Live view → Low data**. For occasional checks, set **Frame limit**
+to **5 fps**. Scrolling looks less fluid at this rate. Use **Load sharp frame**
+to read small text without changing the quality of the rest of the stream.
+
+The default **Auto** mode uses Low data when your browser reports data saving
+or a slow connection. Some browsers omit those signals. Your choices stay
+in this browser for this site. Collapse the panel to pause its stream and
+status checks while the agent continues working.
+
+### How much data does it save?
+
+In a local Chrome scrolling test, **Low data at 5 fps used about 78% fewer
+stream bytes** than Full quality with the default frame limit. Both runs
+kept the page at 1280 × 800. The difference came from sending fewer, smaller
+pictures. The agent saw the same page layout.
+
+| Live view | Median pictures | Median stream bytes |
+| --- | ---: | ---: |
+| Full quality, automatic frame limit | 41 | 405,951 |
+| Low data, 5 fps | 16 | 87,460 |
+
+<details>
+<summary>Reproduce the measurement</summary>
+
+After [test setup](#tests), run `node tools/measure-stream.mjs` from source.
+The script sends 40 wheel inputs spaced 75 ms apart on a local test page
+and waits 500 ms for the final picture. It runs each mode three times.
+These results use Chrome for Testing 156.0.8078.80 on Linux x64.
+
+The measurement counts the JPEG stream body, including its first picture
+and frame metadata. It excludes HTTP and TLS overhead, other DSH traffic
+and H.264 video. Both modes use the same plugin version. Page content,
+Chrome version, codec and other viewers sharing a tab can change the savings.
+
+</details>
+
 ## Quick start
 
 Use DSH Web on Linux x64 with a Node.js version supported by your DSH
 installation. The plugin itself requires Node.js 22.13 or newer. The host
 supplies the DSH APIs. Chrome requires its usual system libraries.
 
-| DSH Web | Verification on Ubuntu 24.04 x64 with Node.js 24.24.0 |
-| --- | --- |
-| 0.3.0-rc.4 | Fresh install, startup and status API. Also tested UI on Linux x64. |
-| 0.3.0-rc.3 and 0.2.3-alpha.3 | Fresh install, startup and status API only |
+| DSH Web | Plugin | Local or CI verification on Linux x64 with Node.js 24.24.0 |
+| --- | --- | --- |
+| 0.3.0-rc.4 | 0.63.0-rc.5 | Local package, native UI, upgrade and rollback on Ubuntu 26.04 |
+| 0.3.0-rc.4 | 0.63.0-rc.4 | Fresh install, startup, status API and native UI |
+| 0.3.0-rc.3 and 0.2.3-alpha.3 | 0.63.0-rc.4 | Fresh install, startup and status API only |
 
 Choose the **plugin .tgz** from [Releases](https://github.com/ralphtchua/dsh-browser/releases).
 If no release is available, [build the package](#build-from-source).
