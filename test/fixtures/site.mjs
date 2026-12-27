@@ -31,6 +31,9 @@ export function startSite(port = 0) {
 			case "/account":
 				if (!logged) return html(303, "", { location: "/login?next=/account" });
 				return html(200, page("Account", `<h1>Your account</h1><p>Signed in as synthetic</p><a href="/logout">Log out</a>`));
+			// A site whose sign-in page refuses this browser: the address asked for only ever leads there.
+			case "/members": return html(303, "", { location: "/signin/refused?continue=%2Fmembers&flow=once" });
+			case "/signin/refused": return html(200, page("Sign-in refused", "<h1>Couldn't sign you in</h1><p>This browser may not be secure.</p>"));
 			case "/logout": return html(303, "", { location: "/", "set-cookie": "sid=; Max-Age=0; Path=/" });
 			case "/apply/step1":
 				if (req.method === "POST") {

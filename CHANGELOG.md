@@ -2,6 +2,65 @@
 
 ## 0.63.0-rc.5
 
+### Workspaces and sign-in
+
+- Workspace moves refresh the directory used for uploads and saved logins.
+  Two directories with the same session folder key and project name now
+  stay in separate browser profiles. Existing profiles remain in place.
+- A tab you open yourself now follows **Separate browsers** like an agent's
+  tab, even if you open it before an agent used the browser. Before, such a
+  tab could land in a temporary conversation profile, and a sign-in there was
+  not available to the workspace's agents.
+- Conversations in the same folder share one workspace profile, new ones
+  included. The profile records its folder.
+- If Linux blocks the sandbox of the plugin's own Chrome, an installed Google
+  Chrome is used with its sandbox on. **Allow fallback without Chrome's
+  sandbox** only applies when neither can start one.
+- On Linux the side panel's browser is now a normal Chrome window without a
+  screen: nothing appears on the desktop, no desktop is needed, and sites no
+  longer see a headless browser. The graphics card draws it, or software when
+  there is no usable card. It still reports that it is automated.
+  **Browser presentation → Headless** runs without a window as before.
+- **View options → Sign in to this site…** opens a separate browser
+  for manual sign-in. Site verification requirements still apply. Sign in and press **Done**: the page opens again in
+  the same tab, signed in. Nothing controls that browser, and agents cannot
+  see or use it; they wait and use the login afterwards. It needs GNOME Shell,
+  PipeWire and GStreamer on the computer running DSH, and opens a window on
+  its desktop where they are missing.
+- It starts where the tab was heading. **Sign in to sites** in Settings no
+  longer starts at one fixed site. Both work in every browser presentation,
+  report a browser that cannot open, and never open one without a sandbox.
+- Finishing a sign-in no longer loses a login made in the last half minute.
+- When an agent needs a login, its card in the chat has a **Sign in** button
+  that opens this browser right away. The agent is told when you are done and
+  goes on by itself. Agents now have clear steps for sites that need a login.
+- All tabs of the profile come back after a sign-in, under the same ids and for
+  the same agents. Before, only the tab you signed in from did, and an agent
+  lost its tabs.
+
+### Mobile layout and input
+
+- A page that needs more width than the side panel or phone has is shown whole,
+  only smaller, instead of cut off at the right. Pages that adapt look as
+  before. Page zoom is **Auto** until you choose one; a chosen zoom, 100%
+  included, is kept for that site.
+- Closing a tab in the moment its page arrives no longer blocks the browser.
+- On a phone, the keyboard comes up by itself when you tap a text field, also
+  on an iPhone, and goes when you tap elsewhere or a new page opens. What you
+  type stays in sight above it, a page shown small is magnified meanwhile, and
+  a row of keys goes to the next field, moves the cursor, pastes or hides it.
+- Words show on the page while a phone's keyboard or an input method is still
+  writing them. Suggestions, dictation and deleting whole words work, and so
+  does deleting in a field that was already filled in.
+- On a phone, a flick scrolls on and slows down, and a swipe in from the right
+  edge goes forward. Buttons are larger and the address bar has more room.
+- Resizing the panel while a picture was being taken could leave the page at its
+  old size, so clicks landed in the wrong place. Pictures and resizes now take
+  turns.
+- The composer's **+** menu no longer lists the browser, and the
+  `/remote-browser` command is gone. Open **DSH Browser** as a new tab in the
+  side panel instead.
+
 ### Live viewing on slower connections
 
 - **View options → Live view** adds Auto, Low data and Full quality. Auto
@@ -30,7 +89,8 @@ text. Savings vary by site, codec and device.
   the file to be ready and reports the size of the bytes it read.
 - Shared helpers replace duplicated browser and policy code. The managed
   Chrome version and runtime dependencies are unchanged from rc.4.
-- Tested locally with DSH Web 0.3.0-rc.4 on Linux x64. Desktop and ARM64
+- Tested locally with DSH Web 0.3.0-rc.4 and 0.4.0-rc.1 on Linux x64.
+  Desktop and ARM64
   remain unverified for this candidate. No settings migration is required.
   For rollback, stop DSH and restore the previous package and matching
   profile backup. See the [upgrade guide](docs/UPGRADING.md).

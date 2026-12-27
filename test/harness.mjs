@@ -10,8 +10,8 @@ import { SHARED_BROWSERS, testChrome } from "./browser-paths.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 export function backendConfig() {
-	if (process.env.DSH_BROWSER_TEST_BACKEND === "chrome" || !managedChromium(SHARED_BROWSERS).installed) return { backend: "chrome", executablePath: testChrome(), display: process.env.DSH_BROWSER_TEST_DISPLAY || "headless" };
-	return { backend: "managed", browsersPath: SHARED_BROWSERS, display: process.env.DSH_BROWSER_TEST_DISPLAY || "headless" };
+	if (process.env.DSH_BROWSER_TEST_BACKEND === "chrome" || !managedChromium(SHARED_BROWSERS).installed) return { backend: "chrome", executablePath: testChrome(), display: process.env.DSH_BROWSER_TEST_DISPLAY || "dock" };
+	return { backend: "managed", browsersPath: SHARED_BROWSERS, display: process.env.DSH_BROWSER_TEST_DISPLAY || "dock" };
 }
 
 export async function setup(overrides = {}) {

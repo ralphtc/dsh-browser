@@ -95,6 +95,7 @@ supplies the DSH APIs. Chrome requires its usual system libraries.
 
 | DSH Web | Plugin | Local or CI verification on Linux x64 with Node.js 24.24.0 |
 | --- | --- | --- |
+| 0.4.0-rc.1 | 0.63.0-rc.5 | Local native UI, desktop and phone layouts, reconnect and approvals |
 | 0.3.0-rc.4 | 0.63.0-rc.5 | Local package, native UI, upgrade and rollback on Ubuntu 26.04 |
 | 0.3.0-rc.4 | 0.63.0-rc.4 | Fresh install, startup, status API and native UI |
 | 0.3.0-rc.3 and 0.2.3-alpha.3 | 0.63.0-rc.4 | Fresh install, startup and status API only |

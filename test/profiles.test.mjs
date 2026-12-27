@@ -11,7 +11,9 @@ test("one browser profile per workspace: shared by its conversations, apart from
 	const h = await setup({ profileScope: RuntimeConfig({}).profileScope });
 	try {
 		for (const [ws, s] of [["--home-x-alpha--", "session-a"], ["--home-x-alpha--", "session-a2"], ["--home-x-beta--", "session-b"]]) mkdirSync(join(h.service.dshHome, "sessions", ws, s), { recursive: true });
-		const profileOf = async (session, args = {}) => { const c = h.caller(session); await h.service.openTab(c, { url: h.site.base + "/", ...args }); return h.service.tabs.get(h.service.current.get(session)).profile; };
+		// DSH names a session folder after its directory: each workspace here has its own.
+		const directory = (session) => "/home/x/" + (session === "session-b" ? "beta" : "alpha");
+		const profileOf = async (session, args = {}) => { const c = h.caller(session); h.service.workspaces.set(session, directory(session)); await h.service.openTab(c, { url: h.site.base + "/", ...args }); return h.service.tabs.get(h.service.current.get(session)).profile; };
 		const a = await profileOf("session-a"), a2 = await profileOf("session-a2"), b = await profileOf("session-b");
 		assert.match(a, /^ws-[a-z0-9-]+-[0-9a-f]{18}$/);
 		assert.equal(a2, a, "the workspace's conversations share its profile");
@@ -21,12 +23,24 @@ test("one browser profile per workspace: shared by its conversations, apart from
 		assert.equal(viewer.profile, b, "the conversation's side panel opens tabs in its workspace's profile");
 		const listed = h.service.humanStatus().profiles.find((p) => p.name === a);
 		assert.match(listed.label, /^Workspace /);
+		// A person's own tab comes first here: DSH names the conversation's directory before any agent used the browser.
+		const asked = [];
+		h.service.sessionDirectory = async (session) => { asked.push(session); return { "session-new": directory("session-a"), "session-lost": undefined }[session]; };
+		const first = await h.service.humanNewTab(undefined, h.site.base + "/", "session-new");
+		assert.equal(first.profile, a, "a new conversation without a stored session joins its workspace's profile");
+		assert.equal(h.service.workspaces.has("session-new"), false, "uploads and saved logins still wait for the agent's own directory");
+		assert.equal(await profileOf("session-new"), a, "and its agent then works in the same one");
+		assert.match((await h.service.humanNewTab(undefined, h.site.base + "/", "session-lost")).profile, /^s-/, "an unknown conversation stays apart");
+		assert.deepEqual(asked, ["session-new", "session-lost"]);
 		h.service.config.profileScope = "session";
+		assert.equal((await h.service.humanNewTab(a, h.site.base + "/", "session-a2")).profile, h.service.scopedProfile("session-a2"), "one per conversation, for a person's tab too");
 		const own = await profileOf("session-a2");
 		assert.match(own, /^s-[0-9a-f]{12}$/, "one per conversation");
 		assert.notEqual(own, await profileOf("session-a"));
 		h.service.config.profileScope = "shared";
 		assert.equal(await profileOf("session-a", { profile: a }), a, "shared again: agents may name any profile");
+		assert.equal((await h.service.humanNewTab(undefined, h.site.base + "/", "session-b")).profile, "default", "a person's tab uses the shared profile");
+		assert.deepEqual(asked, ["session-new", "session-lost"], "DSH is only asked when profiles follow workspaces");
 	} finally { await h.teardown(); }
 });
 

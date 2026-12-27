@@ -7,11 +7,19 @@ in approval prompts. Use a dedicated account and isolated browser profile.
 
 ## Browser process
 
-- Chrome starts with sandboxing enabled. If sandbox setup fails, launch stops
+- Chrome starts with sandboxing enabled. If this computer blocks the sandbox of
+  the plugin's own Chrome, an installed Google Chrome is used with its sandbox
+  on. If neither can start one, launch stops
   unless **Allow fallback without Chrome’s sandbox** is enabled. That setting
   weakens isolation and is intended only for isolated test hosts. Keep it off
   for real browsing.
 - The browser reports its native automation status. Follow site access rules.
+- **Sign in to this site…** runs the profile in a Chrome that nothing controls,
+  on a private invisible desktop whose connections are removed once the window
+  shows. No `browser_*` tool can see or use it, and an agent can only ask
+  for it: a person opens it. Its picture and input go only through the
+  authenticated viewer. As below, this does not hold back an agent
+  that can run programs as your user.
 - Managed downloads use the Google Chrome for Testing release bucket over
   HTTPS. The installer rejects redirects and checks a release-pinned SHA-256
   digest before extraction. Protect installed files and profiles from other

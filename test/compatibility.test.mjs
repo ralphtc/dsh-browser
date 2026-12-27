@@ -9,6 +9,7 @@ import { initializeLogins, registerDesktop } from "../lib/local-setup.js";
 import { resolveUpload } from "../lib/files.js";
 import { BrowserService } from "../lib/service.js";
 import { RuntimeConfig } from "../lib/config.js";
+import { managedChromium } from "../lib/backend.js";
 
 function temp(t) {
 	const root = mkdtempSync(join(tmpdir(), "browser-compat-"));
@@ -42,6 +43,19 @@ test("0.62 workspace resolution uses existing Chrome data in place and respects 
 	assert.equal(service.scopedProfile("s1"), current);
 	assert.equal(readFileSync(data, "utf8"), "preserved");
 	assert.throws(() => service.profileForCall("s1", legacy), /its own browser profile/);
+});
+
+test("a new conversation without stored messages finds its workspace's older profile", t => {
+	const { root, service, legacy, current, ws } = fixture(t);
+	const fresh = { key: ws.label, label: ws.label }; // no session folder yet, so only the directory is known
+	assert.equal(workspaceProfile(root, fresh), legacy);
+	service.workspaces.set("s-new", ws.label);
+	assert.equal(service.scopedProfile("s-new"), legacy, "a person's first tab shares the workspace's logins");
+	assert.equal(workspaceProfile(root, fresh, false), workspaceNames(fresh).current, "unless older profiles are not reused");
+	const other = { key: "/demo/other", label: "/demo/other" };
+	assert.equal(workspaceProfile(root, other), workspaceNames(other).current, "another directory never gets it");
+	service.createProfile(current, "Workspace " + ws.label);
+	assert.equal(workspaceProfile(root, fresh), current, "a newer profile of the workspace comes first");
 });
 
 test("a colliding name, missing data, truncated label or symlink cannot claim an older profile", t => {
@@ -147,4 +161,85 @@ test("group-writable projects require separate opt-in, and never weaken file or 
 	chmodSync(join(root, ".dsh-browser"), 0o700);
 	chmodSync(root, 0o777);
 	assert.equal(privateLoginFile(root, "", true), null);
+});
+
+test("a workspace keeps one profile whether or not DSH stored the conversation yet", t => {
+	const root = temp(t);
+	const service = new BrowserService({ root, config: RuntimeConfig({}), dshHome: root });
+	t.after(() => service.dispose());
+	const label = "/demo/" + "long-folder-name/".repeat(6) + "project";
+	service.workspaces.set("draft", label);
+	const first = service.scopedProfile("draft");
+	mkdirSync(join(root, "sessions", "--demo-long--", "stored"), { recursive: true });
+	service.workspaces.set("stored", label);
+	assert.notEqual(workspaceNames({ key: "--demo-long--", label }).current, first, "the names differ, the recorded directory decides");
+	assert.equal(service.scopedProfile("stored"), first);
+	service.workspaces.set("elsewhere", label + "-2");
+	assert.notEqual(service.scopedProfile("elsewhere"), first);
+	const meta = join(service.profileDir(first), "profile.json");
+	writeFileSync(meta, JSON.stringify({ ...JSON.parse(readFileSync(meta, "utf8")), workspace: "/other" }));
+	assert.notEqual(workspaceProfile(root, { key: "--demo-long--", label }), first, "a profile recorded for another directory is never claimed");
+});
+
+test("a blocked sandbox moves to the installed Chrome, and a sign-in window never opens without one", async t => {
+	const root = temp(t);
+	const service = new BrowserService({ root, config: RuntimeConfig({}), dshHome: root });
+	t.after(() => service.dispose());
+	const managed = { userDataDir: join(root, "none"), executablePath: managedChromium(service.browsersPath).executable };
+	service.launchOptions = () => ({ ...managed });
+	const system = ["/usr/bin/google-chrome", "/usr/bin/google-chrome-stable", "/opt/google/chrome/chrome"].find(existsSync);
+	service.sandboxWorks = async () => true;
+	assert.deepEqual(await service.sandboxedOptions("default"), { options: managed, blocked: false });
+	service.sandboxWorks = async path => path !== managed.executablePath;
+	const moved = await service.sandboxedOptions("default");
+	assert.equal(moved.blocked, !system);
+	assert.equal(moved.options.executablePath, system ?? managed.executablePath);
+	assert.equal(service.humanStatus().usingSystemChrome, !!system);
+	service.sandboxWorks = async () => false;
+	assert.equal((await service.sandboxedOptions("default")).blocked, true);
+	const display = process.env.DISPLAY;
+	process.env.DISPLAY = display || ":0";
+	try { await assert.rejects(service.openSignInWindow("default"), /sign-in window cannot open safely/); }
+	finally { if (display === undefined) delete process.env.DISPLAY; }
+	service.config.backend = "custom";
+	assert.equal((await service.sandboxedOptions("default")).blocked, false, "a browser the user chose is left to them");
+});
+
+test("two projects sharing a session folder key and basename keep separate signed-in profiles", t => {
+	const { root, service, ws } = fixture(t);
+	const other = { ...ws, label: "/elsewhere/example-workspace" };
+	const name = workspaceProfile(root, ws, false);
+	service.createProfile(name, "Workspace " + ws.label, ws.label);
+	assert.equal(workspaceNames(other).current, name);
+	const separate = workspaceProfile(root, other);
+	assert.notEqual(separate, name);
+	service.createProfile(separate, "Workspace " + other.label, other.label);
+	assert.equal(workspaceProfile(root, other), separate);
+	assert.equal(workspaceProfile(root, { ...other, key: other.label }), separate);
+	assert.equal(workspaceProfile(root, ws), name);
+	writeFileSync(join(service.profileDir(separate), "profile.json"), "{}");
+	assert.throws(() => workspaceProfile(root, other), /ownership/);
+});
+
+test("workspace changes invalidate stale login paths while viewer hints never grant file access", async t => {
+	const { service, ws } = fixture(t);
+	const agent = { session: { id: "s1" } };
+	let calls = 0, cwd = ws.label;
+	const directories = { get: () => cwd, ensure: async () => { calls++; return cwd; } };
+	await service.refreshWorkspace("s1", directories, agent);
+	assert.equal(calls, 0);
+	cwd = "/demo/second";
+	await service.refreshWorkspace("s1", directories, agent);
+	assert.equal(calls, 1);
+	assert.equal(service.workspaces.get("s1"), cwd);
+	service.sessionDirectory = () => "/demo/third";
+	await service.learnWorkspace("s1");
+	assert.equal(service.workspaces.has("s1"), false);
+	assert.equal(service.workspaceOf("s1").label, "/demo/third");
+	service.sessionDirectory = () => { throw Error("not available"); };
+	await service.learnWorkspace("s1");
+	assert.equal(service.workspaceOf("s1"), null);
+	service.workspaces.set("s1", ws.label);
+	await service.refreshWorkspace("s1", { ensure() { throw Error("gone"); } }, agent);
+	assert.equal(service.workspaces.has("s1"), false);
 });

@@ -89,8 +89,10 @@ membership. Private subdirectories remain required. World-writable roots are
 always refused. No command changes permissions on existing project files.
 
 **Linux.** If AppArmor restricts user namespaces, a successful sandbox test
-requires no action. On failure, check denial logs with the administrator or
-select a supported system Chrome. No system policies are written. Desktop
+requires no action. On failure, the plugin uses an installed Google Chrome with
+its sandbox on, if that version can open the profile. Chrome upgrades the
+profile then, so an older browser cannot open it afterwards. Without a usable
+Google Chrome, check denial logs with the administrator. No system policies are written. Desktop
 icon registration creates `applications/dsh-browser.desktop` and
 `icons/hicolor/scalable/apps/dsh-browser.svg` below the user data directory
 (usually `~/.local/share`). Remove only files created by this command to undo

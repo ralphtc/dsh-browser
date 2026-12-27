@@ -23,8 +23,7 @@ a tab with unsaved changes is marked •.
   opens on the DSH host. Agents' tabs are tabs in that window, and a
   site's pop-up windows open as tabs too. Resize or maximize the window and
   the pages follow, like any browser. DSH must run in your desktop session for
-  the window to appear; without one the browser runs headless and you cannot
-  take over.
+  the window to appear; without one the pages show in the side panel only.
 - **Regular downloads** are saved by the browser with their real names into
   `~/Downloads/DSH Browser` (setting: *Downloads folder*), so they open from
   the browser's download list like in any browser. Agents get a copy in their
@@ -37,9 +36,8 @@ a tab with unsaved changes is marked •.
   in Settings); **Cancel** tells the page you chose none. (The automation
   intercepts the browser's own file dialog, so the plugin shows one for your
   clicks.)
-- **Remote browser**: **Open remote browser** (in the composer's **+** menu,
-  or by typing `/remote-browser`, which opens on that conversation's current
-  tab; on help cards, in Settings → DSH Browser, or
+- **Remote browser**: open **DSH Browser** as a new tab in the side panel.
+  **Open remote browser** (on help cards, in Settings → DSH Browser, or
   whenever you ask the agent to "open the remote browser", which shows a card
   with the browser's buttons) opens a browser-style page to watch and use the
   DSH Browser from this or another device: tabs, back/forward/reload, an
@@ -91,7 +89,7 @@ a tab with unsaved changes is marked •.
     and resumes when you return. The page and agent keep running.
   - Page zoom is remembered per site on each device, as in Chrome; while a
     site is zoomed, its zoom shows in the address bar (click it to go back
-    to 100%).
+    to automatic).
   - **Reopen closed tab** (a right-click on a tab; in the side panel, a
     right-click on the page) brings back the page closed last, in front.
   - Drag files from your device onto the page to drop them there (an upload
@@ -141,9 +139,12 @@ a tab with unsaved changes is marked •.
   the side panel, a separate window (**Open separate window**) or a
   phone. Sites lay themselves out for that size (their phone layout on a
   phone), the picture is shown 1:1 with nothing cut off, and the page follows
-  when you resize the window or the panel. **View options → Page** zooms the
-  page as Chrome's zoom does: 80% gives the site more room, 125% makes it
-  bigger. The corner button in the toolbar (or **View options → Fill the
+  when you resize the window or the panel. A page made for a wider window gets
+  the width it needs, up to 1400 pixels, and is shown smaller so that all of it
+  fits, as phones do. That is the **Auto** page zoom. **View options → Page**
+  sets your own, as Chrome's zoom does: 80% gives the site more room, 125%
+  makes it bigger, and 100% keeps a wide page large and cut off; **Auto** is the
+  button between − and +. The corner button in the toolbar (or **View options → Fill the
   window with the page**) turns Fill off: the tab keeps its own size and the
   picture is scaled to fit. Both choices are remembered on each device. When
   a tab is shown in two places at once (the side panel and a phone), the one
@@ -168,7 +169,20 @@ a tab with unsaved changes is marked •.
     (the browser's toolbars showing and hiding as you scroll) are ignored.
   - A tap clicks; a tap just beside a small control lands on it, and a ripple
     shows where it landed. A swipe scrolls, and the picture follows your
-    finger at once.
+    finger at once. A flick scrolls on and slows down; touch the picture to
+    stop it.
+  - Swipe in from the left edge to go back and from the right edge to go
+    forward. Pull down at the top of a page to reload it.
+  - Tap a text field and the phone's keyboard comes up, with the keys the field
+    asks for (an email address, a number, a search). It goes when you tap
+    elsewhere or a new page opens. If your phone holds it back, the keyboard
+    button lights up: tap it. The same button hides the keyboard.
+  - The keyboard never changes the page's size. The picture moves up so that
+    you see what you type, and a page shown small is magnified meanwhile. Swipe
+    to reach what is behind the keyboard.
+  - A row above the keyboard goes to the previous or next field, moves the
+    cursor left and right, pastes, and hides the keyboard. It is left out when
+    the phone is held sideways and there is no room for it.
   - Two fingers zoom (up to 4×) and pan the picture; **Reset zoom** returns.
     While zoomed, one finger pans, and scrolls the page past the edge.
   - Hold still for about half a second to start a mouse drag from that point,
@@ -203,17 +217,20 @@ a tab with unsaved changes is marked •.
 
 ## 2. Profiles and logins
 
-By default, matching 0.62 workspace profiles are reused in place. A viewer
-opened before DSH supplies the workspace uses conversation isolation until
-the path is known. See [upgrading](UPGRADING.md).
+By default, matching 0.62 workspace profiles are reused in place. See
+[upgrading](UPGRADING.md).
 
-**Separate browsers** (Settings → DSH Browser → Browser) decides which profile agents use:
+**Separate browsers** (Settings → DSH Browser → Browser) decides which profile agents and
+your own tabs use, whoever opens the browser first:
 *Shared*: the default profile, or one an agent names. *One per workspace* (default): each
 workspace gets its own profile the first time an agent or its side panel uses the browser
 (named `ws-<folder>-<code>`, labelled "Workspace <folder>" in the Overview tab), so agents
 in one workspace never see another workspace's logins, cookies, history or cache; agents
 there cannot use any other profile, and the conversation's side panel opens its tabs in
-it. *One per conversation*: the same for each conversation. Each profile is its own Chrome
+it. *One per conversation*: the same for each conversation. A tab you open from a
+separate browser window stays in the profile of the tab you are looking at. If DSH cannot
+tell which workspace a conversation belongs to, its tabs stay in a profile of their own.
+Each profile is its own Chrome
 while it runs; idle ones stop after the idle time. Sign in to sites in a profile, or
 delete it, from the Overview tab.
 
@@ -228,6 +245,47 @@ a non-default profile. If agents have tabs open in it, you are asked to confirm;
 their unsaved form contents are lost.
 
 ## 3. Signing in, codes and CAPTCHAs
+
+**Sites that refuse to sign in.** Any site can refuse a browser that is remote-controlled.
+The browser reports honestly that it is automated, so such checks can still appear. In that
+tab open **View options → Sign in to this site…** and sign in yourself in the normal browser
+that opens in the same place, also on a phone. Press **Done** when you are signed in: the
+page opens again in the same tab with your login, which agents using that profile share.
+- It starts at the site you were heading to, and nothing controls it. Only you can see and
+  use it: agents have no access to it and wait until you are done.
+- Other tabs in that profile close meanwhile and open again afterwards, an agent's tabs
+  included; anything not saved in them is lost. Closing the tab ends the sign-in, and a tab
+  of your own then stays closed. If nobody looks at it for 10 minutes it closes by itself.
+  A login you completed is kept either way.
+- It takes the panel's size and passes on typing in any language, pasting, scrolling and
+  touches. Copying there stays there: it does not reach this device's clipboard.
+- It needs Linux with GNOME Shell, PipeWire and GStreamer with its Python bindings, as on a
+  GNOME desktop. It works without a graphics card, and nothing appears on that computer's
+  own screen. Where something is missing, a window opens on its desktop instead; close it
+  when you are done.
+
+Settings → DSH Browser → Overview has the same as **Sign in to sites** for each profile. A
+site can still refuse, or ask you to sign in again later.
+
+**When an agent needs a login.** Agents first check whether the site is already signed in,
+and use saved logins only if you allow that (see 3c). Otherwise the agent asks you with a card in the chat:
+- **Sign in** opens the browser described above, right in the side panel. Press **Done**
+  there or on the card when you are signed in.
+- Or open the tab with **Open in side panel** (**Open remote browser** on some screens),
+  sign in on the page, and press **Done**. This is enough for sites that do not refuse.
+- **Cancel** tells the agent to go on without it.
+
+The agent keeps its tab, is told when you are done, and checks the page before it goes on.
+It never sees what you type in the sign-in browser.
+
+**What sites see.** On Linux the side panel shows a normal Chrome window without a screen, so
+nothing appears on the desktop and none is needed. The graphics card draws it, or software
+when there is no usable card. Chrome runs without a window, and tells sites so, with
+**Browser presentation → Headless**, on other systems, or when a custom browser has no
+display of its own. Every presentation also reports that the browser is automated
+(`navigator.webdriver`): Chrome does this itself while software controls it, and DSH Browser
+does not hide it. The **Sign in to this site…** browser is not controlled, so it reports
+that it is not automated.
 
 **Passwords.** Use saved credentials for authorized sign-ins or take control
 of the tab to enter a password or code. Avoid pasting secrets into chat.
@@ -245,8 +303,8 @@ The agent must check the page again. Some sites restrict automated access
 even after verification. Use your everyday browser directly in that case.
 
 **When the agent needs you to do something (takeover).** For a code sent to
-your phone, a CAPTCHA, payment details, or a sign-in you would rather do
-yourself:
+your phone, a CAPTCHA, payment details, or a sign-in (its card also has a
+**Sign in** button, described above):
 
 1. A card appears in the chat: **Your help is needed in the browser**, with
    what the agent needs. The tab comes to the front of the browser window

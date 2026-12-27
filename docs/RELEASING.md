@@ -23,8 +23,8 @@ screenshots. Exclude session logs, browser profiles and credentials.
 Prepare SECURITY.md while the repository is private. As soon as the repository
 is public, enable private vulnerability reporting and verify the reporting path
 before announcing the release. Check the issue forms and protect the main
-branch. The verification workflow runs a clean install across three DSH Web
-versions and the full suite on the newest listed host. Successful builds
+branch. The verification workflow runs a clean install across four DSH Web
+versions and the full suite on the two newest listed hosts. Successful builds
 retain a package and checksum for seven days. Neither workflow publishes.
 
 Run `npm run browser:check` for the daily Stable comparison. Run

@@ -106,9 +106,9 @@ test("the client half loads through the module loader and exposes native setting
 	assert.equal(backend.parse("firefox"), undefined);
 	assert.deepEqual(ENUMS.display.map(([value]) => value), ["dock", "host", "headless"]);
 	assert.equal(RuntimeConfig({}).display, "dock");
-	// The composer's "+" menu: an action that opens the remote browser on this conversation's tab.
-	const commands = [], opened = [];
-	globalThis.window = { open: (url, name) => opened.push([url, name]), location: { href: "http://dsh.test/app/" } };
+	// The side panel's own new tab opens the browser: the composer's "+" menu has no second entry for it.
+	const commands = [];
+	globalThis.window = { open() {}, location: { href: "http://dsh.test/app/" } };
 	globalThis.document = { querySelector: () => null, createElement: () => ({ dataset: {}, remove() {} }), head: { appendChild() {} } };
 	globalThis.location = { origin: "http://dsh.test" };
 	try {
@@ -118,16 +118,7 @@ test("the client half loads through the module loader and exposes native setting
 			inject: (names, fn) => { if (names[0] === "commandUi") fn({ effect: (f) => f(), commandUi: { register: (c) => { commands.push(c); return () => {}; } } }); },
 		});
 	} finally { delete globalThis.window; delete globalThis.document; delete globalThis.location; }
-	assert.equal(commands.length, 1);
-	const [cmd] = commands;
-	assert.deepEqual([cmd.name, cmd.label(), cmd.ui.kind, cmd.available({ sessionId: "s1" })], ["remote-browser", "Open remote browser", "action", true]);
-	assert.match(cmd.description(), /this conversation/);
-	globalThis.window = { open: (url, name) => opened.push([url, name]), location: { href: "http://dsh.test/app/" } };
-	globalThis.document = { querySelector: () => null };
-	globalThis.location = { origin: "http://dsh.test" };
-	try { cmd.ui.run({ sessionId: "s1" }); } finally { delete globalThis.window; delete globalThis.document; delete globalThis.location; }
-	assert.match(opened.at(-1)[0], /browser-automation\/viewer\?session=s1$/);
-	assert.equal(opened.at(-1)[1], "dsh-browser-remote");
+	assert.deepEqual(commands, []);
 	const roots = spec(FIELDS.flatMap((g) => g.fields).find((f) => f[0] === "uploadRoots"));
 	assert.deepEqual(roots.parse('["/home/x"]'), { kind: "set", value: ["/home/x"] });
 	assert.equal(roots.parse("not json"), undefined);

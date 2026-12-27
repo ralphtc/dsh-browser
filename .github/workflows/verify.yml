@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        host: ['0.2.3-alpha.3', '0.3.0-rc.3', '0.3.0-rc.4']
+        host: ['0.2.3-alpha.3', '0.3.0-rc.3', '0.3.0-rc.4', '0.4.0-rc.1']
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -48,7 +48,7 @@ jobs:
           "$DSH_INSTALL_DIR/node_modules/.bin/dsh" web --dump-config | grep dsh-browser
           node --test test/{browser-release,compatibility,install-package,release,plugin}.test.mjs
       - name: Run browser and native UI tests
-        if: matrix.host == '0.3.0-rc.4'
+        if: matrix.host == '0.3.0-rc.4' || matrix.host == '0.4.0-rc.1'
         env:
           CHROME: /usr/bin/google-chrome
           DSH_BROWSER_TEST_BACKEND: chrome
