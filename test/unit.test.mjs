@@ -245,11 +245,12 @@ test("workflow store: atomic 0600 files, owner isolation, restart turns in-fligh
 });
 
 test("launch keeps native browser automation signals", async () => {
-	const { launchArgs } = await import("../lib/worker.js");
+	const { launchArgs, offscreenArgs } = await import("../lib/worker.js");
 	const base = { viewport: { width: 1280, height: 800 } };
 	const headed = launchArgs(base, true);
 	const headless = launchArgs(base, false);
-	for (const args of [headed, headless]) {
+	for (const args of [headed, headless, [...headless, ...offscreenArgs(base.viewport)]]) {
+		assert.ok(!args.some(a => /user-agent|webdriver/i.test(a)), "nothing the browser says about itself is replaced");
 		assert.ok(!args.some(a => /AutomationControlled|no-sandbox/.test(a)));
 		assert.ok(args.includes("--no-first-run"));
 	}

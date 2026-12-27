@@ -301,6 +301,43 @@ test("the tab strip: the middle button closes a tab, a right-click offers its me
 	assert.ok(await waitAction((a) => a.action === "new-tab" && a.url === ""), "a new tab");
 });
 
+test("page zoom is automatic until the person picks one: it says how much smaller a wide page shows, and steps from there", { timeout: 30000 }, async (t) => {
+	const { page, fixture } = await openViewer(t, { phone: true }), sent = [];
+	await page.route("**/api/action", async (route) => {
+		const body = route.request().postDataJSON();
+		if (body.action !== "resize") return route.continue();
+		sent.push(body);
+		await route.fulfill({ json: { ok: true, mode: "fit" } });
+	});
+	const last = async (ok) => { for (let i = 0; i < 100; i++) { if (sent.length && ok(sent.at(-1))) return; await page.waitForTimeout(50); } assert.fail(JSON.stringify(sent.at(-1))); };
+	const label = (text) => page.waitForFunction((x) => document.getElementById("pzreset").textContent === x, text, { timeout: 8000 });
+	await last((b) => b.auto === true && b.zoom === 1);
+	await label("52%"); // the fixture's page is 800 wide, this phone 412
+	assert.equal(await page.locator("#zoomchip").isVisible(), false);
+	await page.getByRole("button", { name: "View options" }).click();
+	await page.getByRole("button", { name: "Increase page zoom" }).click();
+	await last((b) => b.auto === false && b.zoom === 0.67);
+	for (const zoom of [0.75, 0.8, 0.9, 1]) { await page.getByRole("button", { name: "Increase page zoom" }).click(); await last((b) => b.auto === false && b.zoom === zoom); }
+	await page.locator("#zoomchip", { hasText: "100%" }).waitFor(); // also 100% is a choice, and stays
+	assert.equal(await page.evaluate(() => localStorage.getItem("dshBrowserSiteZoom")), '{"shop.example.test":1}');
+	await page.getByRole("button", { name: "Automatic page zoom" }).click();
+	await last((b) => b.auto === true && b.zoom === 1);
+	assert.equal(await page.evaluate(() => localStorage.getItem("dshBrowserSiteZoom")), "{}");
+	void fixture;
+});
+
+test("tabs that are away for a sign-in say so and offer nothing to press; one signing in on the computer has Done", { timeout: 30000 }, async (t) => {
+	const tab = (id, signIn) => ({ tabId: id, url: "https://" + id + ".example.test/", title: id, navSeq: 0, owner: "you", signIn });
+	const { page, waitAction } = await openViewer(t, { tabs: [{ tabId: "t1", url: "https://t1.example.test/", title: "t1", navSeq: 1, owner: "you" }, tab("other", "away"), tab("desk", "window")] });
+	await page.getByRole("tab", { name: /^other/ }).click();
+	await page.getByText("You are signing in on another page. This one opens again when you are done.").waitFor();
+	assert.equal(await page.locator("#signbar").isVisible(), false);
+	await page.getByRole("tab", { name: /^desk/ }).click();
+	await page.getByText("Sign in in the window on the computer running DSH, then press Done.").waitFor();
+	await page.locator("#signdone").click();
+	assert.ok(await waitAction((a) => a.action === "profile" && a.op === "finish-sign-in" || a.action === "return"));
+});
+
 test("page zoom is remembered per site, shown in the address bar, and reset from there", { timeout: 30000 }, async (t) => {
 	const { page } = await openViewer(t);
 	assert.equal(await page.locator("#zoomchip").isVisible(), false);

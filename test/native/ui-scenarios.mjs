@@ -84,6 +84,13 @@ async function waitText(page, re, timeout = 60000) {
 	await page.waitForFunction((src) => new RegExp(src).test(document.body.innerText), re.source, { timeout });
 }
 
+/** The browser profile a tab runs in. */
+const profileOfTab = (page, id) => page.evaluate(async (id) => {
+	const status = await (await fetch("/browser-automation/api/status")).json();
+	return status.profiles.find((p) => p.tabs.some((t) => t.tabId === id))?.name ?? "";
+}, id);
+let personProfile = "";
+
 await step("browser dock opens, pops out and returns the same page", async () => {
 	const page = await newPage();
 	page.setDefaultTimeout(12000);
@@ -107,6 +114,33 @@ await step("browser dock opens, pops out and returns the same page", async () =>
 	const original = new URL(await page.locator('iframe[title="DSH Browser"]:visible').getAttribute("src"));
 	const id = original.searchParams.get("tab");
 	assert.match(id, /^t_[0-9a-f]+$/);
+	personProfile = await profileOfTab(page, id);
+	assert.match(personProfile, /^ws-/, "the first tab a person opens, before any agent used the browser, is in the workspace's profile");
+	// The composer's commands no longer offer the browser a second time; the side panel's launcher does.
+	const composer = page.getByRole("textbox", { name: /Describe what you want/ });
+	await composer.fill("/");
+	await page.getByText("Compact older conversation history").waitFor();
+	assert.equal(await page.getByText(/^Open (?:remote browser|in side panel)$/).count(), 0);
+	await composer.fill("");
+	// Signing in is offered for whatever site the tab shows: here in the panel, in the same tab, which returns after Done.
+	const signInPlace = await page.evaluate(async () => (await (await fetch("/browser-automation/api/status")).json()).signInPlace);
+	if (signInPlace) {
+		const asked = page.waitForEvent("dialog").then(async (dialog) => { const text = dialog.message(); await (signInPlace === "panel" ? dialog.accept() : dialog.dismiss()); return text; });
+		await frame().getByRole("button", { name: "View options" }).click();
+		await frame().getByRole("button", { name: "Sign in to this site…" }).click();
+		assert.match(await asked, new RegExp("^Sign in to " + new URL(site).hostname.replaceAll(".", "\\.") + " in a normal browser"));
+		if (signInPlace === "panel") {
+			await frame().locator("#signframe").waitFor({ state: "visible", timeout: 30000 });
+			await page.waitForTimeout(3500); // the side panel read its tabs twice meanwhile
+			assert.equal(await tabs.count(), 1, "the panel keeps the tab while the person signs in");
+			await page.screenshot({ path: join(out, "sign-in.png") });
+			await frame().getByRole("button", { name: "Done" }).click();
+			await frame().locator("#frame").waitFor({ state: "visible", timeout: 30000 });
+			await page.waitForTimeout(3500);
+			assert.equal(await tabs.count(), 1, "and shows the page in it again");
+			assert.equal(new URL(await page.locator('iframe[title="DSH Browser"]:visible').getAttribute("src")).searchParams.get("tab"), id);
+		}
+	}
 	// Fill (on by default): the page takes the panel's size, so the picture shows it 1:1.
 	const panel = await frame().locator("#page").evaluate(el => el.clientWidth + "x" + el.clientHeight);
 	const [width, height] = panel.split("x").map(Number);
@@ -245,7 +279,81 @@ await step("browser dock auto-opens for the first agent page and lists additiona
 	for (const title of ["Mock Jobs", "New tab"]) await tabs.filter({ hasText: title }).waitFor();
 	assert.deepEqual((await tabs.allTextContents()).filter(title => title !== "Start").sort(), ["Mock Jobs", "New tab"]);
 	await page.frameLocator('iframe[title="DSH Browser"]:visible').locator("#strip[hidden]").waitFor({ state: "attached" });
+	const agentTab = new URL(await page.locator('iframe[title="DSH Browser"]:visible').getAttribute("src")).searchParams.get("tab");
+	assert.equal(await profileOfTab(page, agentTab), personProfile, "agents in the workspace use the profile the person's own tab opened");
 	record("browser dock auto-opens for the first agent page and lists additional pages", true);
+});
+
+await step("an agent needs a login: Sign in on its card opens the sign-in in the side panel, and the agent goes on by itself", async () => {
+	const page = await newPage();
+	const place = () => page.evaluate(async () => (await (await fetch("/browser-automation/api/status")).json()).signInPlace);
+	for (let i = 0; i < 20 && await place() !== "panel"; i++) await page.waitForTimeout(250); // asked for the first time, it looks
+	if (await place() !== "panel") { await page.close(); return record("an agent needs a login: skipped, this computer has no invisible screen", true); }
+	const asked = [];
+	page.on("dialog", (dialog) => { asked.push(dialog.message()); void dialog.accept(); });
+	await sendPrompt(page, "SCENARIO:login SITE:" + site);
+	await waitText(page, /Finished login\. Last result: Takeover requested/);
+	await page.getByText("Press Sign in to use a normal browser").first().waitFor();
+	await page.screenshot({ path: join(out, "login-card.png") });
+	await page.getByRole("button", { name: "Sign in", exact: true }).first().click();
+	const frame = page.frameLocator('iframe[title="DSH Browser"]:visible');
+	await frame.locator("#signframe").waitFor({ state: "visible", timeout: 30000 });
+	await page.waitForTimeout(1500);
+	const press = async (key) => { await page.keyboard.press(key); await page.waitForTimeout(250); };
+	await frame.locator("#signframe").click({ position: { x: 5, y: 5 } });
+	await press("Tab"); await page.keyboard.type("synthetic"); await press("Tab"); await page.keyboard.type("not-a-real-password");
+	await page.waitForTimeout(500);
+	await page.screenshot({ path: join(out, "login-signing-in.png") });
+	await press("Enter"); await page.waitForTimeout(1500);
+	await page.screenshot({ path: join(out, "login-signed-in.png") });
+	await frame.getByRole("button", { name: "Done" }).click();
+	await page.waitForFunction(() => (document.body.innerText.match(/Finished login\./g) ?? []).length > 1, null, { timeout: 40000 });
+	const run = mockEntries().filter((e) => e.scenario === "login");
+	assert.match(run.at(-1).lastResult, /Signed in as synthetic/, "the agent saw the signed-in page");
+	await page.screenshot({ path: join(out, "login-finished.png") });
+	assert.ok(asked.every((text) => /^Other tabs of this browser profile close/.test(text)), "asked only about other tabs, if there are any: " + asked);
+	await page.close();
+	record("an agent needs a login: Sign in on its card opens the sign-in in the side panel, and the agent goes on by itself", true);
+});
+
+await step("on a phone the panel's keyboard comes up for a field and leaves it in sight", async () => {
+	const page = await newPage({ width: 390, height: 760 });
+	// Chromium has no on-screen keyboard here: DSH's page is told that one covers its lower 330 px while the panel has the focus.
+	await page.evaluate(() => {
+		const seen = new EventTarget();
+		Object.assign(seen, { width: innerWidth, height: innerHeight, offsetTop: 0, offsetLeft: 0, scale: 1 });
+		Object.defineProperty(window, "visualViewport", { value: seen, configurable: true });
+		window.phoneKeyboard = (up) => { seen.height = innerHeight - (up ? 330 : 0); seen.dispatchEvent(new Event("resize")); };
+	});
+	await sendPrompt(page, "SCENARIO:screenshot SITE:" + site + "/search?from=");
+	await waitText(page, /Finished screenshot/);
+	const panel = page.locator('iframe[title="DSH Browser"]:visible');
+	// DSH opens the panel by itself, unless it was left closed.
+	if (!(await panel.waitFor({ timeout: 4000 }).then(() => true, () => false))) await page.getByRole("button", { name: "Open right sidebar" }).click();
+	const frame = panel.contentFrame();
+	await frame.locator("#frame").waitFor({ timeout: 10000 });
+	await page.waitForTimeout(1500);
+	const bar = await frame.locator("#bar").evaluate((b) => [...b.children].filter((x) => x.tagName === "BUTTON" && x.offsetWidth).map((x) => Math.min(x.offsetWidth, x.offsetHeight)));
+	assert.ok(bar.length >= 4 && bar.every((size) => size >= 40), "buttons for fingers: " + bar);
+	const box = await frame.locator("#frame").boundingBox();
+	let mode = "";
+	for (let y = 20; y < 320 && !mode; y += 24) { // the first field from the top, wherever this page has it
+		await page.touchscreen.tap(box.x + 60, box.y + y);
+		await page.waitForTimeout(350);
+		mode = await frame.locator("#kb").getAttribute("data-mode");
+	}
+	assert.ok(mode, "a tap in a field asked for its keyboard");
+	await page.evaluate(() => window.phoneKeyboard(true));
+	await frame.locator("#keys").waitFor({ timeout: 3000 });
+	await page.waitForTimeout(400);
+	const keys = await frame.locator("#keys").boundingBox();
+	assert.ok(Math.abs(keys.y + keys.height - 430) <= 1, "the keys sit on the keyboard: " + JSON.stringify(keys));
+	await page.screenshot({ path: join(out, "phone-keyboard.png") });
+	await frame.getByRole("button", { name: "Hide", exact: true }).tap();
+	await page.evaluate(() => window.phoneKeyboard(false));
+	await frame.locator("#keys").waitFor({ state: "hidden", timeout: 3000 });
+	await page.close();
+	record("on a phone the panel's keyboard comes up for a field and leaves it in sight", true);
 });
 
 await step("browser dock opens for a live agent preview", async () => {
