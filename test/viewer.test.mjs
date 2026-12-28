@@ -383,6 +383,36 @@ test("the viewer shows pushed pictures and confirms them, and sends real key pre
 	assert.ok(Math.abs(wheel.x - 0.25) < 0.02 && Math.abs(wheel.y - 0.75) < 0.02, "the wheel carries where the pointer is");
 });
 
+test("a stream that cannot open just now is tried again; a browser that has none is asked for single pictures", async (t) => {
+	const { encodeMessage, STREAM_TYPE } = await import("../lib/stream.js");
+	const errors = { busy: ["BACKEND_ERROR"], window: ["UNSUPPORTED"] }, streams = { busy: 0, window: 0 }, frames = { busy: 0, window: 0 }, open = [];
+	const server = createServer((req, res) => {
+		const url = new URL(req.url, "http://x"), tab = url.searchParams.get("tab");
+		if (url.pathname === "/viewer") { res.writeHead(200, { "content-type": "text/html" }); return res.end(VIEWER_HTML); }
+		if (url.pathname === "/api/status") { res.writeHead(200, { "content-type": "application/json" }); return res.end(JSON.stringify({ ok: true, profiles: [{ name: "default", state: "running", tabs: Object.keys(errors).map((tabId) => ({ tabId, url: "https://example.test/", owner: "you", navSeq: 1 })) }] })); }
+		if (url.pathname === "/api/frame") { frames[tab]++; res.writeHead(200, { "content-type": "image/jpeg", "x-browser-nav": "1" }); return res.end(JPEG); }
+		if (url.pathname === "/api/stream") {
+			streams[tab]++;
+			const code = errors[tab].shift();
+			if (code) { res.writeHead(409, { "content-type": "application/json" }); return res.end(JSON.stringify({ ok: false, code, error: "no" })); }
+			open.push(res); res.writeHead(200, { "content-type": STREAM_TYPE });
+			res.write(encodeMessage({ type: "hello", stream: "s1", navSeq: 1 }));
+			return res.write(encodeMessage({ type: "frame", seq: 1, navSeq: 1, viewport: { width: 800, height: 600 }, title: "T" }, JPEG));
+		}
+		res.writeHead(200, { "content-type": "application/json" }); res.end(JSON.stringify({ ok: true }));
+	});
+	await new Promise((r) => server.listen(0, "127.0.0.1", r));
+	const browser = await chromium.launch({ executablePath: testChrome(), headless: true });
+	t.after(async () => { for (const res of open) res.destroy(); await browser.close(); server.close(); });
+	for (const tab of Object.keys(errors)) {
+		const page = await browser.newPage();
+		await page.goto(`http://127.0.0.1:${server.address().port}/viewer?tab=${tab}`);
+		await page.waitForFunction(() => !document.getElementById("frame").hidden, null, { timeout: 5000 });
+		await page.waitForTimeout(1200);
+	}
+	assert.deepEqual([streams, frames.busy, frames.window > 0], [{ busy: 2, window: 1 }, 0, true]);
+});
+
 test("Fill recovers a cropped live surface in a tall pane without stretching it or offsetting clicks", { timeout: 20000 }, async (t) => {
 	const { encodeMessage, STREAM_TYPE } = await import("../lib/stream.js");
 	const browser = await chromium.launch({ executablePath: testChrome(), headless: true });

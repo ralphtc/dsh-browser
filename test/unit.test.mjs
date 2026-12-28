@@ -244,14 +244,15 @@ test("workflow store: atomic 0600 files, owner isolation, restart turns in-fligh
 	} finally { rmSync(root, { recursive: true, force: true }); }
 });
 
-test("launch keeps native browser automation signals", async () => {
+test("launch arguments: pages do not see that software started the browser, and its sandbox stays on", async () => {
 	const { launchArgs, offscreenArgs } = await import("../lib/worker.js");
 	const base = { viewport: { width: 1280, height: 800 } };
 	const headed = launchArgs(base, true);
 	const headless = launchArgs(base, false);
 	for (const args of [headed, headless, [...headless, ...offscreenArgs(base.viewport)]]) {
 		assert.ok(!args.some(a => /user-agent|webdriver/i.test(a)), "nothing the browser says about itself is replaced");
-		assert.ok(!args.some(a => /AutomationControlled|no-sandbox/.test(a)));
+		assert.ok(args.includes("--disable-blink-features=AutomationControlled"), "the same browser for a person and an agent");
+		assert.ok(!args.includes("--no-sandbox"));
 		assert.ok(args.includes("--no-first-run"));
 	}
 	assert.ok(headed.includes("--window-size=1280,800"), "headed window keeps the configured size");

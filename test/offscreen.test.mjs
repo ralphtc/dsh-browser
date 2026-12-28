@@ -32,7 +32,7 @@ async function seenBy(t) {
 	return { url: `http://127.0.0.1:${site.address().port}/`, async until(ok) { for (let i = 0; i < 60; i++) { if (seen && ok(seen)) return seen; await new Promise((r) => setTimeout(r, 100)); } assert.fail("No matching page report before timeout"); } };
 }
 
-for (const card of [true, false]) test(`the side panel's page is in a normal window ${card ? "with this computer's graphics" : "without a graphics driver"}, and still says it is automated`, { skip: process.platform !== "linux" }, async (t) => {
+for (const card of [true, false]) test(`the side panel's page is in a normal window ${card ? "with this computer's graphics" : "without a graphics driver"}`, { skip: process.platform !== "linux" }, async (t) => {
 	const drivers = process.env.__EGL_VENDOR_LIBRARY_FILENAMES;
 	if (!card) process.env.__EGL_VENDOR_LIBRARY_FILENAMES = "/nonexistent";
 	t.after(() => { if (drivers === undefined) delete process.env.__EGL_VENDOR_LIBRARY_FILENAMES; else process.env.__EGL_VENDOR_LIBRARY_FILENAMES = drivers; });
@@ -43,7 +43,7 @@ for (const card of [true, false]) test(`the side panel's page is in a normal win
 	const backend = h.service.profiles.get(tab.profile).backend;
 	const first = await site.until(() => true);
 	assert.ok(first, "printing does not stop the page");
-	assert.equal(first.automated, true, "automation is never hidden");
+	assert.equal(first.automated, false, "pages do not see that software started it");
 	assert.equal(first.location, "refused 1", "a permission prompt nobody can see is refused at once");
 	assert.equal(first.mouse, true);
 	assert.equal(backend.offscreen, true);

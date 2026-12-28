@@ -50,27 +50,26 @@ alone, omit the environment variable.
 
 ## Mobile viewing
 
-On a metered connection, open **View options** in the browser panel and
-choose **Live view → Low data**. For occasional checks, set **Frame limit**
-to **5 fps**. Scrolling looks less fluid at this rate. Use **Load sharp frame**
-to read small text without changing the quality of the rest of the stream.
+On a metered or slow connection, open **View options** in the browser panel and
+choose **Picture → Save data**. Scrolling looks less smooth. Use **Load sharp
+frame** to read small text without changing the quality of the rest.
 
-The default **Auto** mode uses Low data when your browser reports data saving
-or a slow connection. Some browsers omit those signals. Your choices stay
-in this browser for this site. Collapse the panel to pause its stream and
-status checks while the agent continues working.
+The default **Auto** mode sends video when you are away from the computer's own
+network, sharp pictures on it, and works like Save data when your browser asks for
+data saving. Your choice stays in this browser for this site. Collapse the panel to
+pause its stream and status checks while the agent continues working.
 
 ### How much data does it save?
 
-In a local Chrome scrolling test, **Low data at 5 fps used about 78% fewer
-stream bytes** than Full quality with the default frame limit. Both runs
-kept the page at 1280 × 800. The difference came from sending fewer, smaller
-pictures. The agent saw the same page layout.
+In a local Chrome scrolling test, **Save data used about 59% fewer stream
+bytes** than Sharp. Both ran as pictures, without video, and kept the page at
+1280 × 800. The difference came from sending fewer, smaller pictures. The agent
+saw the same page layout.
 
-| Live view | Median pictures | Median stream bytes |
-| --- | ---: | ---: |
-| Full quality, automatic frame limit | 41 | 405,951 |
-| Low data, 5 fps | 16 | 87,460 |
+| Picture | Median stream bytes |
+| --- | ---: |
+| Sharp | 405,951 |
+| Save data | 167,564 |
 
 <details>
 <summary>Reproduce the measurement</summary>
@@ -78,7 +77,7 @@ pictures. The agent saw the same page layout.
 After [test setup](#tests), run `node tools/measure-stream.mjs` from source.
 The script sends 40 wheel inputs spaced 75 ms apart on a local test page
 and waits 500 ms for the final picture. It runs each mode three times.
-These results use Chrome for Testing 156.0.8078.80 on Linux x64.
+These results use Google Chrome 159.0.8154.112 on Linux x64.
 
 The measurement counts the JPEG stream body, including its first picture
 and frame metadata. It excludes HTTP and TLS overhead, other DSH traffic
@@ -95,6 +94,7 @@ supplies the DSH APIs. Chrome requires its usual system libraries.
 
 | DSH Web | Plugin | Local or CI verification on Linux x64 with Node.js 24.24.0 |
 | --- | --- | --- |
+| 0.4.0-rc.1 | 0.64.0-rc.1 | Local native UI, mobile scrolling, in-tab sign-in, reconnect, approvals and package rollback |
 | 0.4.0-rc.1 | 0.63.0-rc.5 | Local native UI, desktop and phone layouts, reconnect and approvals |
 | 0.3.0-rc.4 | 0.63.0-rc.5 | Local package, native UI, upgrade and rollback on Ubuntu 26.04 |
 | 0.3.0-rc.4 | 0.63.0-rc.4 | Fresh install, startup, status API and native UI |
@@ -206,7 +206,7 @@ directories out of releases.
 
 | Tool | Purpose |
 |---|---|
-| `browser_controls` | Show the user a card for browser access, window controls and sign-in |
+| `browser_controls` | Show the user a card with a button that opens the browser |
 | `browser_status` | Backend, profiles, your tabs, takeover state, workflows, image support |
 | `browser_tabs` | list / new / select / close your tabs (popups from your tabs are yours) |
 | `browser_preview` | Open workspace HTML in an isolated preview browser with optional local assets and a view in the side panel |

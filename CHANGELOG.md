@@ -1,5 +1,36 @@
 # Release notes
 
+## 0.64.0-rc.1
+
+Sign in directly in the tab the agent is using, scroll more smoothly over slow connections and control picture quality from one menu.
+
+### Navigation and sign-in
+
+- We relaxed the sign-in flow so you can finish in the same tab with fewer handoffs. Open the tab from the agent’s card, sign in and choose **Done**. The agent checks the page again before continuing. Choose **Cancel** to skip the request. Your other tabs stay open.
+- Chrome no longer uses its usual signal to tell websites that software launched the browser. This applies whether you or the agent controls the tab. Sites can still require verification or deny access. Existing approval settings for sensitive actions still apply.
+- The separate, isolated sign-in window and its shortcuts are gone. Sign-in now happens in the shared tab. Check the destination and enter credentials on the page, never in chat. This also removes the sign-in flow’s dependency on GNOME Shell, PipeWire and GStreamer.
+
+### Mobile controls and scrolling
+
+- Swipe the tab strip to reach hidden tabs. On iPhone, tabs, the **+** button and panel controls respond again after you dismiss the keyboard.
+- The address bar now opens a keyboard with a space bar and releases focus when you return to the page. Embedded forms open the appropriate keyboard only for text fields and keep the active field visible. The phone handles previous and next field controls.
+- The viewer prepares nearby page content while idle, so swipes can show content immediately. Repeated flicks register even while the next frame is on its way.
+- Fixed headers, bottom bars and floating controls stay together as you scroll. The view no longer jumps at page boundaries or when content loads above it.
+- Accidental two-finger touches are less likely to zoom. Zooming out stops when the page fits the panel, and one finger can keep scrolling after a pinch.
+
+### Picture quality and reconnects
+
+- **View options → Picture** replaces the separate picture, live view and frame limit controls. **Auto** uses video remotely when available, detailed images on the local network and lighter settings when the browser requests data saving or reports a very slow connection.
+- **Save data** prefers video even on local networks, limits updates to 10 frames per second and skips nearby page previews. Use **Load sharp frame** for occasional detail. **Sharp** always sends full images.
+- Corrected video colors and fixed blank or shifted high-resolution images after scrolling. Zooming avoids restarting video when it would add no detail.
+- Live video recovers more reliably after reloads, redirects, failed starts, new tabs and rotation. During a stall, scroll input carries over. Taps and keystrokes require a fresh view.
+
+### Upgrading from 0.63.0-rc.5
+
+The update keeps your browser profiles and saved logins. **Low data** becomes **Save data**, and **Full quality** becomes **Sharp**. The separate frame limit setting is retired.
+
+This candidate targets DSH Web on Linux x64. DSH Desktop and ARM are unverified. Back up the web profile and browser data, then install the plugin `.tgz` through **Plugins → Add plugin**. Restart if prompted and refresh open viewers. To roll back, stop DSH and restore the previous plugin, profile and browser data together.
+
 ## 0.63.0-rc.5
 
 ### Workspaces and sign-in
@@ -47,8 +78,8 @@
 - Closing a tab in the moment its page arrives no longer blocks the browser.
 - On a phone, the keyboard comes up by itself when you tap a text field, also
   on an iPhone, and goes when you tap elsewhere or a new page opens. What you
-  type stays in sight above it, a page shown small is magnified meanwhile, and
-  a row of keys goes to the next field, moves the cursor, pastes or hides it.
+  type stays in sight above it, and a page shown small is magnified meanwhile.
+  The arrows above an iPhone's keyboard go to the page's next or previous field.
 - Words show on the page while a phone's keyboard or an input method is still
   writing them. Suggestions, dictation and deleting whole words work, and so
   does deleting in a field that was already filled in.

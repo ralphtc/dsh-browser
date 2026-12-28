@@ -304,6 +304,7 @@ test("approval rejection, unavailable approval UI, and a page changed after appr
 	const n = h.approvals.length;
 	h.setAnswer("rejected");
 	// "Delete account" is profile-wide: refused outright while other sessions share the profile…
+	await h.service.openTab(h.caller("appr-B"), { url: h.site.base + "/changing" });
 	assert.equal(await code(h.service.act(A, { observation: obsId(o), action: "click", ref: refOf(o, "button", "Delete account") })), "OWNERSHIP_CONFLICT");
 	assert.equal(h.approvals.length, n);
 	// …and on a profile of its own it still pauses for the user, who rejects it.
@@ -839,88 +840,11 @@ test("two agents opening tabs at the same moment each get their own tab", async 
 	assert.doesNotMatch(await h.service.observe(first, {}), /A new tab .* belongs to you/, "the first agent was not told it owns A's tab");
 });
 
-test("sign in to sites: a normal browser window with no automation, while agents wait", async (t) => {
-	const { writeFileSync: write, readFileSync: read, chmodSync: chmod, mkdtempSync } = await import("node:fs");
-	const { tmpdir } = await import("node:os");
-	const dir = mkdtempSync(join(tmpdir(), "dbr-signin-"));
-	const argsFile = join(dir, "args.json");
-	const fake = join(dir, "fake-browser");
-	write(fake, `#!/usr/bin/env node\nrequire("fs").writeFileSync(${JSON.stringify(argsFile)}, JSON.stringify(process.argv.slice(2)));\nprocess.on("SIGTERM", () => process.exit(0));\nsetInterval(() => {}, 1000);\n`);
-	chmod(fake, 0o755);
-	const original = h.service.launchOptions.bind(h.service);
-	const display = process.env.DISPLAY;
-	process.env.DISPLAY ||= ":99";
-	t.after(() => { h.service.launchOptions = original; if (display === undefined) delete process.env.DISPLAY; });
-	h.service.signInScreen = Promise.resolve(false); // where the side panel cannot show it
-	h.service.saveLoginsMs = 200;
-	t.after(() => { h.service.signInScreen = null; h.service.saveLoginsMs = 31_000; });
-	const A = h.caller("signin-win-A");
-	await h.service.profileAction("create", "signin-win");
-	const theirs = /\bt_[0-9a-f]{12}\b/.exec(await h.service.openTab(A, { profile: "signin-win", url: h.site.base + "/" }))[0];
-	h.service.launchOptions = (name) => ({ ...original(name), executablePath: fake }); // a stand-in for the sign-in window
-	assert.equal(await code(h.service.profileAction("sign-in", "signin-win")), "OWNERSHIP_CONFLICT", "agent tabs are asked about first");
-	await h.service.profileAction("sign-in", "signin-win", { force: true });
-	for (let i = 0; i < 50 && !existsSync(argsFile); i++) await new Promise((r) => setTimeout(r, 100));
-	const args = JSON.parse(read(argsFile, "utf8"));
-	assert.ok(args.some((a) => a.startsWith("--user-data-dir=") && a.endsWith(join("signin-win", "user-data"))));
-	assert.ok(args.includes("--password-store=basic"), "cookies stay readable by the automation browser");
-	assert.ok(!args.some((a) => /enable-automation|remote-debugging/.test(a)), "no automation attached");
-	assert.equal(args.at(-1), "chrome://newtab/", "no site is assumed");
-	assert.equal(h.service.humanStatus().profiles.find((p) => p.name === "signin-win").signInWindow, true);
-	assert.equal(await code(h.service.openTab(A, { profile: "signin-win", url: h.site.base + "/" })), "PROFILE_IN_USE", "agents wait while the user signs in");
-	assert.equal(await code(h.service.profileAction("reset", "signin-win")), "PROFILE_IN_USE");
-	// Finished from Settings: the window stays until the browser has saved the login, at most as long as that takes.
-	h.service.saveLoginsMs = 20_000;
-	const cookies = join(h.service.signInWindows.get("signin-win").dir, "Default", "Cookies"), finished = Date.now();
-	mkdirSync(join(cookies, ".."), { recursive: true });
-	setTimeout(() => write(cookies + "-journal", ""), 700);
-	h.service.launchOptions = original; // the real browser again for agents
-	await h.service.profileAction("finish-sign-in", "signin-win");
-	const took = Date.now() - finished;
-	assert.ok(took >= 700 && took < 10_000, `closed after ${took} ms`);
-	h.service.saveLoginsMs = 200;
-	assert.equal(h.service.humanStatus().profiles.find((p) => p.name === "signin-win").signInWindow, false);
-	for (let i = 0; i < 100 && !h.service.tabs.has(theirs); i++) await new Promise((r) => setTimeout(r, 100));
-	for (let i = 0; i < 100 && !h.service.tabs.get(theirs).notices.length; i++) await new Promise((r) => setTimeout(r, 100));
-	const again = await h.service.observe(A, { tab: theirs });
-	assert.match(again, /Mock Jobs/, "the agent's tab is back under its id");
-	assert.match(again, /had a sign-in open for this profile.*earlier observations are stale/);
-
-	// From a tab, for any site: the window starts where the tab was heading, not on a one-time sign-in page.
-	const settled = async (tabId, re) => { for (let i = 0; i < 50 && !re.test(h.service.tabs.get(tabId)?.url ?? ""); i++) await new Promise((r) => setTimeout(r, 100)); return h.service.tabs.get(tabId)?.url; };
-	const signInFrom = async (tab) => {
-		rmSync(argsFile, { force: true });
-		h.service.launchOptions = (name) => ({ ...original(name), executablePath: fake });
-		try {
-			await h.service.profileAction("sign-in", "signin-win", { tab, force: true });
-			for (let i = 0; i < 50 && !existsSync(argsFile); i++) await new Promise((r) => setTimeout(r, 100));
-			return JSON.parse(read(argsFile, "utf8")).at(-1);
-		} finally { h.service.launchOptions = original; }
-	};
-	const mine = await h.service.humanNewTab("signin-win", h.site.base + "/members?ref=secret#top", "session-person");
-	assert.match(await settled(mine.tabId, /refused/), /\/signin\/refused\?continue=/);
-	assert.equal(await signInFrom(mine.tabId), h.site.base + "/members", "without the query, which other programs could read");
-	await h.service.profileAction("finish-sign-in", "signin-win");
-	for (let i = 0; i < 100 && !h.service.tabs.has(mine.tabId); i++) await new Promise((r) => setTimeout(r, 100));
-	const back = h.service.tabs.get(mine.tabId);
-	assert.equal(back?.viewerSession, "session-person", "the page opens again in the same conversation's panel");
-	assert.equal(back.destination, h.site.base + "/members?ref=secret#top", "at its full address");
-	await h.service.humanNavigate("signin-win", back.tabId, h.site.base + "/account");
-	await settled(back.tabId, /account|login/);
-	assert.equal(await signInFrom(back.tabId), h.site.base + "/account", "a later address replaces it");
-	await h.service.profileAction("finish-sign-in", "signin-win");
-	assert.equal(await code(h.service.profileAction("sign-in", "signin-win", { tab: "t_0", force: true })), "UNKNOWN_TAB");
-	write(fake, "#!/bin/sh\nexit 1\n");
-	h.service.launchOptions = (name) => ({ ...original(name), executablePath: fake });
-	assert.equal(await code(h.service.profileAction("sign-in", "signin-win", { force: true })), "SIGN_IN_FAILED", "a window that cannot open is reported");
-	h.service.launchOptions = original;
-});
-
-test("the agent browser exposes native automation status", async () => {
+test("pages do not see that software started the browser", async () => {
 	const A = h.caller("session-identity");
 	await h.service.openTab(A, { url: h.site.base + "/probe" });
 	const o = await h.service.observe(A, {});
-	assert.match(o, /webdriver=true/);
+	assert.match(o, /webdriver=false/);
 });
 
 test("the browser runs with Chrome's own sandbox (no --no-sandbox flag)", async () => {

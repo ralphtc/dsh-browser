@@ -64,29 +64,33 @@ a tab with unsaved changes is marked •.
   - Scrolling moves the picture at once, by as much as the page will move,
     and the page's next picture takes over where it is (a box that scrolls
     inside the page waits for its picture). On a slow link this hides the
-    round trip.
-  - **View options → Picture**: *Auto* (default) sends video (H.264) when the
-    remote browser is opened from outside this computer's own network
-    (through Tailscale, a phone away from home) and sharp pictures here and
-    on the home network; *Sharp* always sends pictures, *Video* always
-    video. Video takes a fraction of a slow link (about a seventh while
-    scrolling text); when the page stops moving, a sharp picture replaces
-    the video unless Low data is active. It needs ffmpeg on the computer DSH runs on (with an
-    NVIDIA GPU, its encoder; else x264) and a browser that decodes H.264
-    (current Chrome, Edge, Safari, Firefox); without either, pictures.
-  - **View options → Live view** remembers your choice in this browser for
-    this site. *Auto* uses *Low data* when your browser reports a slow
-    connection or requests data saving. If your phone doesn't report network
-    conditions, select *Low data* manually. *Full quality* keeps the usual
-    picture settings even on a slow connection.
-  - *Low data* requests smaller pictures and checks tab status less often.
-    Choose **Load sharp frame** for a single detailed picture. If someone
-    watches the same tab at full quality, both viewers share the higher
-    resolution. Each viewer keeps its own frame limit.
-  - **Frame limit** caps live delivery from 5 to 30 fps. *Auto* uses 10 fps
-    in Low data, or 5 fps when the browser reports 3G or slower. Otherwise
-    the stream adapts as usual. The display pauses when the viewer is hidden
-    and resumes when you return. The page and agent keep running.
+    round trip. On a phone, some of the page above and below the screen is
+    there already and slides with your finger, while headers and other parts
+    that stay in place do so. What has not arrived yet (after a long flick, on
+    a page that has just opened, or with Save data) is empty until it does; a
+    finger there scrolls on and taps nothing.
+  - When no picture arrives for a few seconds, a line over the page says so.
+    You can keep scrolling: the page follows once the connection is back.
+    Taps and keys wait for a fresh picture.
+  - **View options → Picture** is how the page reaches this device, and is
+    remembered on it:
+    - *Auto* (default) sends video (H.264) when the remote browser is opened
+      from outside this computer's own network (through Tailscale, a phone
+      away from home) and sharp pictures here and on the home network. When
+      the page stops moving, a sharp picture replaces the video. If your
+      browser asks for data saving, it works like *Save data*.
+    - *Save data* sends smaller pictures, ten a second at most, as video
+      where it can, and checks tab status less often. Scrolling is less
+      smooth and text softer; **Load sharp frame** loads one detailed picture.
+    - *Sharp* always sends full pictures. They need several times the data
+      of video.
+
+    With any of them, the stream follows what the connection takes, and
+    pauses while the viewer is hidden; the page and agent keep running.
+    Someone else watching the same tab keeps their own choice. Video needs
+    ffmpeg on the computer DSH runs on (with an NVIDIA GPU, its encoder; else
+    x264) and a browser that decodes H.264 (current Chrome, Edge, Safari,
+    Firefox); without either, pictures.
   - Page zoom is remembered per site on each device, as in Chrome; while a
     site is zoomed, its zoom shows in the address bar (click it to go back
     to automatic).
@@ -180,10 +184,11 @@ a tab with unsaved changes is marked •.
   - The keyboard never changes the page's size. The picture moves up so that
     you see what you type, and a page shown small is magnified meanwhile. Swipe
     to reach what is behind the keyboard.
-  - A row above the keyboard goes to the previous or next field, moves the
-    cursor left and right, pastes, and hides the keyboard. It is left out when
-    the phone is held sideways and there is no room for it.
-  - Two fingers zoom (up to 4×) and pan the picture; **Reset zoom** returns.
+  - On an iPhone, the arrows above the keyboard go to the page's previous or
+    next field. Tap in a text to move the cursor there. To paste, hold the
+    field, lift your finger and choose **Paste**.
+  - Two fingers zoom (up to 4×) and pan the picture. Bring them together, or
+    use **Reset zoom**, to see it whole again.
     While zoomed, one finger pans, and scrolls the page past the edge.
   - Hold still for about half a second to start a mouse drag from that point,
     or lift after the hold to right-click. A sideways swipe scrolls sideways
@@ -231,8 +236,8 @@ it. *One per conversation*: the same for each conversation. A tab you open from 
 separate browser window stays in the profile of the tab you are looking at. If DSH cannot
 tell which workspace a conversation belongs to, its tabs stay in a profile of their own.
 Each profile is its own Chrome
-while it runs; idle ones stop after the idle time. Sign in to sites in a profile, or
-delete it, from the Overview tab.
+while it runs; idle ones stop after the idle time. To sign in to a site, open it in the
+side panel and sign in there. The Overview tab deletes a profile.
 
 A profile is a separate browser identity with its own cookies and logins,
 kept in `$DSH_HOME/browser-automation/profiles/<name>` (only your user can read it).
@@ -246,46 +251,24 @@ their unsaved form contents are lost.
 
 ## 3. Signing in, codes and CAPTCHAs
 
-**Sites that refuse to sign in.** Any site can refuse a browser that is remote-controlled.
-The browser reports honestly that it is automated, so such checks can still appear. In that
-tab open **View options → Sign in to this site…** and sign in yourself in the normal browser
-that opens in the same place, also on a phone. Press **Done** when you are signed in: the
-page opens again in the same tab with your login, which agents using that profile share.
-- It starts at the site you were heading to, and nothing controls it. Only you can see and
-  use it: agents have no access to it and wait until you are done.
-- Other tabs in that profile close meanwhile and open again afterwards, an agent's tabs
-  included; anything not saved in them is lost. Closing the tab ends the sign-in, and a tab
-  of your own then stays closed. If nobody looks at it for 10 minutes it closes by itself.
-  A login you completed is kept either way.
-- It takes the panel's size and passes on typing in any language, pasting, scrolling and
-  touches. Copying there stays there: it does not reach this device's clipboard.
-- It needs Linux with GNOME Shell, PipeWire and GStreamer with its Python bindings, as on a
-  GNOME desktop. It works without a graphics card, and nothing appears on that computer's
-  own screen. Where something is missing, a window opens on its desktop instead; close it
-  when you are done.
-
-Settings → DSH Browser → Overview has the same as **Sign in to sites** for each profile. A
-site can still refuse, or ask you to sign in again later.
+Sign in and solve checks right in the tab, whether you or an agent opened it. If a check was
+on the page before you got there and does not accept your answer, reload the page first.
 
 **When an agent needs a login.** Agents first check whether the site is already signed in,
 and use saved logins only if you allow that (see 3c). Otherwise the agent asks you with a card in the chat:
-- **Sign in** opens the browser described above, right in the side panel. Press **Done**
-  there or on the card when you are signed in.
-- Or open the tab with **Open in side panel** (**Open remote browser** on some screens),
-  sign in on the page, and press **Done**. This is enough for sites that do not refuse.
+- Open the tab with **Open in side panel** (**Open remote browser** on some screens),
+  sign in on the page, and press **Done**.
 - **Cancel** tells the agent to go on without it.
 
 The agent keeps its tab, is told when you are done, and checks the page before it goes on.
-It never sees what you type in the sign-in browser.
+A site can still refuse to sign you in, or ask you to sign in again later.
 
 **What sites see.** On Linux the side panel shows a normal Chrome window without a screen, so
 nothing appears on the desktop and none is needed. The graphics card draws it, or software
 when there is no usable card. Chrome runs without a window, and tells sites so, with
 **Browser presentation → Headless**, on other systems, or when a custom browser has no
-display of its own. Every presentation also reports that the browser is automated
-(`navigator.webdriver`): Chrome does this itself while software controls it, and DSH Browser
-does not hide it. The **Sign in to this site…** browser is not controlled, so it reports
-that it is not automated.
+display of its own. Pages do not see that software started the browser
+(`navigator.webdriver` is false), whether you or an agent uses it.
 
 **Passwords.** Use saved credentials for authorized sign-ins or take control
 of the tab to enter a password or code. Avoid pasting secrets into chat.
@@ -303,8 +286,7 @@ The agent must check the page again. Some sites restrict automated access
 even after verification. Use your everyday browser directly in that case.
 
 **When the agent needs you to do something (takeover).** For a code sent to
-your phone, a CAPTCHA, payment details, or a sign-in (its card also has a
-**Sign in** button, described above):
+your phone, a CAPTCHA, payment details, or a sign-in:
 
 1. A card appears in the chat: **Your help is needed in the browser**, with
    what the agent needs. The tab comes to the front of the browser window

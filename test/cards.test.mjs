@@ -107,39 +107,6 @@ test("a help request card: Done filled while open; done, it greys out and says s
 	assert.match(textOf(later.render()), /✓ Done/);
 });
 
-test("a help request for a sign-in: Sign in first, a question only when other tabs would close, then Show sign-in and Done", async () => {
-	const block = { kind: "tool-result", call: { name: "browser_takeover", argsRaw: JSON.stringify({ action: "request", reason: "Sign in to Kalibrr" }) }, content: [{ type: "text", text: "Takeover requested for tab t_00000000000a (profile default)." }] };
-	const tab = { tabId: "t_00000000000a", url: "https://www.kalibrr.com/login", takeoverRequest: { reason: "Sign in to Kalibrr", signIn: true } };
-	const show = async (tabs, more = {}) => { status = { ok: true, signInPlace: "panel", windowMode: false, ...more, profiles: [{ name: "default", tabs }], pending: [] }; const card = mount(TakeoverCard, { block }); card.render(); await settle(); return card.render(); };
-	const labels = (tree) => buttons(tree).map((x) => [x.label, x.primary]);
-	const asked = [], confirm = window.confirm;
-	window.confirm = (text) => { asked.push(text); return asked.length > 1; };
-	try {
-		let tree = await show([tab]);
-		assert.match(textOf(tree), /a normal browser that only you can see and use/);
-		assert.deepEqual(labels(tree), [["Sign in", true], ["Done", false], ["Cancel", false], ["Open remote browser", false]]);
-		await buttons(tree)[0].click();
-		const { scale, touch, ...sent } = posts.at(-1);
-		assert.deepEqual(sent, { action: "profile", op: "sign-in", name: "default", tab: tab.tabId, force: true });
-		assert.deepEqual([scale, touch], [1, false], "sharp and touchable as this device is");
-		assert.equal(asked.length, 0);
-
-		const before = posts.length;
-		tree = await show([tab, { tabId: "t_00000000000b", url: "https://other.example.test/" }, { tabId: "t_00000000000c", url: "about:blank" }]);
-		await buttons(tree)[0].click();
-		assert.match(asked[0], /Other tabs .* open again afterwards/);
-		assert.equal(posts.length, before, "not without a yes");
-		await buttons(tree)[0].click();
-		assert.equal(posts.at(-1).op, "sign-in");
-
-		tree = await show([{ ...tab, signIn: "open" }]);
-		assert.match(textOf(tree), /You are signing in\. Press Done/);
-		assert.deepEqual(labels(tree), [["Show sign-in", true], ["Done", false], ["Cancel", false]]);
-		assert.match(textOf(await show([{ ...tab, signIn: "away" }])), /opens again when your sign-in on another page is done/);
-		assert.deepEqual(labels(await show([tab], { signInPlace: null })), [["Done", true], ["Cancel", false], ["Open remote browser", false]], "nowhere to sign in: as before");
-	} finally { window.confirm = confirm; }
-});
-
 test("the cards are blocks in the conversation where they were raised, outside the collapsed work (DSH's real assembler)", { skip: !existsSync(conversationSource) && "needs an installed DSH (DSH_INSTALL_DIR)" }, () => {
 	const source = readFileSync(conversationSource, "utf8");
 	// DSH 0.2.3 ships the UI as a ModuleLoader package; the assembler's module runs from
