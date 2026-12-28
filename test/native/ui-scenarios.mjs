@@ -122,25 +122,6 @@ await step("browser dock opens, pops out and returns the same page", async () =>
 	await page.getByText("Compact older conversation history").waitFor();
 	assert.equal(await page.getByText(/^Open (?:remote browser|in side panel)$/).count(), 0);
 	await composer.fill("");
-	// Signing in is offered for whatever site the tab shows: here in the panel, in the same tab, which returns after Done.
-	const signInPlace = await page.evaluate(async () => (await (await fetch("/browser-automation/api/status")).json()).signInPlace);
-	if (signInPlace) {
-		const asked = page.waitForEvent("dialog").then(async (dialog) => { const text = dialog.message(); await (signInPlace === "panel" ? dialog.accept() : dialog.dismiss()); return text; });
-		await frame().getByRole("button", { name: "View options" }).click();
-		await frame().getByRole("button", { name: "Sign in to this site…" }).click();
-		assert.match(await asked, new RegExp("^Sign in to " + new URL(site).hostname.replaceAll(".", "\\.") + " in a normal browser"));
-		if (signInPlace === "panel") {
-			await frame().locator("#signframe").waitFor({ state: "visible", timeout: 30000 });
-			await page.waitForTimeout(3500); // the side panel read its tabs twice meanwhile
-			assert.equal(await tabs.count(), 1, "the panel keeps the tab while the person signs in");
-			await page.screenshot({ path: join(out, "sign-in.png") });
-			await frame().getByRole("button", { name: "Done" }).click();
-			await frame().locator("#frame").waitFor({ state: "visible", timeout: 30000 });
-			await page.waitForTimeout(3500);
-			assert.equal(await tabs.count(), 1, "and shows the page in it again");
-			assert.equal(new URL(await page.locator('iframe[title="DSH Browser"]:visible').getAttribute("src")).searchParams.get("tab"), id);
-		}
-	}
 	// Fill (on by default): the page takes the panel's size, so the picture shows it 1:1.
 	const panel = await frame().locator("#page").evaluate(el => el.clientWidth + "x" + el.clientHeight);
 	const [width, height] = panel.split("x").map(Number);
@@ -284,23 +265,20 @@ await step("browser dock auto-opens for the first agent page and lists additiona
 	record("browser dock auto-opens for the first agent page and lists additional pages", true);
 });
 
-await step("an agent needs a login: Sign in on its card opens the sign-in in the side panel, and the agent goes on by itself", async () => {
+await step("an agent needs a login: the person signs in on the page in the side panel, and the agent goes on by itself", async () => {
 	const page = await newPage();
-	const place = () => page.evaluate(async () => (await (await fetch("/browser-automation/api/status")).json()).signInPlace);
-	for (let i = 0; i < 20 && await place() !== "panel"; i++) await page.waitForTimeout(250); // asked for the first time, it looks
-	if (await place() !== "panel") { await page.close(); return record("an agent needs a login: skipped, this computer has no invisible screen", true); }
-	const asked = [];
-	page.on("dialog", (dialog) => { asked.push(dialog.message()); void dialog.accept(); });
 	await sendPrompt(page, "SCENARIO:login SITE:" + site);
 	await waitText(page, /Finished login\. Last result: Takeover requested/);
-	await page.getByText("Press Sign in to use a normal browser").first().waitFor();
+	const card = page.locator("[data-dbr-takeover]").first(), tab = await card.getAttribute("data-dbr-takeover");
 	await page.screenshot({ path: join(out, "login-card.png") });
-	await page.getByRole("button", { name: "Sign in", exact: true }).first().click();
+	assert.equal(await card.getByRole("button", { name: "Sign in", exact: true }).count(), 0, "one way to sign in: on the page");
+	await card.getByRole("button", { name: "Open in side panel" }).click();
+	await page.waitForSelector(`iframe[title="DSH Browser"][src*="${tab}"]`);
 	const frame = page.frameLocator('iframe[title="DSH Browser"]:visible');
-	await frame.locator("#signframe").waitFor({ state: "visible", timeout: 30000 });
+	await frame.locator("#frame").waitFor({ state: "visible", timeout: 15000 });
 	await page.waitForTimeout(1500);
 	const press = async (key) => { await page.keyboard.press(key); await page.waitForTimeout(250); };
-	await frame.locator("#signframe").click({ position: { x: 5, y: 5 } });
+	await frame.locator("#frame").click({ position: { x: 5, y: 5 } });
 	await press("Tab"); await page.keyboard.type("synthetic"); await press("Tab"); await page.keyboard.type("not-a-real-password");
 	await page.waitForTimeout(500);
 	await page.screenshot({ path: join(out, "login-signing-in.png") });
@@ -311,9 +289,67 @@ await step("an agent needs a login: Sign in on its card opens the sign-in in the
 	const run = mockEntries().filter((e) => e.scenario === "login");
 	assert.match(run.at(-1).lastResult, /Signed in as synthetic/, "the agent saw the signed-in page");
 	await page.screenshot({ path: join(out, "login-finished.png") });
-	assert.ok(asked.every((text) => /^Other tabs of this browser profile close/.test(text)), "asked only about other tabs, if there are any: " + asked);
 	await page.close();
-	record("an agent needs a login: Sign in on its card opens the sign-in in the side panel, and the agent goes on by itself", true);
+	record("an agent needs a login: the person signs in on the page in the side panel, and the agent goes on by itself", true);
+});
+
+await step("tabs past the edge of a phone's tab strip are a swipe away", async () => {
+	const page = await newPage({ width: 390, height: 760 });
+	page.setDefaultTimeout(12000);
+	const opened = [], strip = page.locator("[data-dockkit-strip-tabs]"), tabs = page.locator("[data-dockkit-tab]");
+	try {
+		await page.getByRole("button", { name: "Open right sidebar" }).tap();
+		await page.waitForTimeout(500);
+		const more = page.getByRole("button", { name: "More tools" }); // DSH 0.4 keeps plugins' pages there
+		if (await more.isVisible()) await more.tap();
+		await page.getByRole("button", { name: /^DSH Browser/ }).last().tap();
+		const src = await page.locator('iframe[title="DSH Browser"][src*="tab=t_"]').first().getAttribute("src");
+		const params = new URL(src, origin).searchParams, session = params.get("session");
+		opened.push(params.get("tab"));
+		for (let i = 0; i < 4; i++) opened.push(await page.evaluate(async (session) => (await (await fetch("/browser-automation/api/action", { method: "POST", headers: { "content-type": "application/json", "x-dsh-browser": "1" }, body: JSON.stringify({ action: "new-tab", session }) })).json()).tabId, session));
+		for (let i = 0; i < 40 && await tabs.count() < 5; i++) await page.waitForTimeout(250);
+		assert.equal(await tabs.count(), 5);
+		const cdp = await page.context().newCDPSession(page), box = await strip.boundingBox(), y = box.y + box.height / 2;
+		const swipe = async (from, to) => {
+			await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: from, y }] });
+			for (let i = 1; i <= 10; i++) { await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: from + (to - from) * i / 10, y }] }); await page.waitForTimeout(16); }
+			await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+			await page.waitForTimeout(600);
+		};
+		const order = () => tabs.evaluateAll((els) => els.map((el) => el.getAttribute("data-dockkit-tab"))), before = await order();
+		for (let i = 0; i < 3; i++) await swipe(box.x + box.width - 20, box.x + 20);
+		assert.ok(await strip.evaluate((el) => el.scrollLeft >= el.scrollWidth - el.clientWidth - 2), "the strip scrolled to its end");
+		assert.deepEqual(await order(), before, "no tab moved");
+		await tabs.last().tap();
+		await page.waitForTimeout(400);
+		assert.equal(await tabs.last().getAttribute("aria-selected"), "true");
+		await page.locator('iframe[title="DSH Browser"]:visible').waitFor();
+		await page.screenshot({ path: join(out, "phone-strip.png") });
+		for (let i = 0; i < 3; i++) await swipe(box.x + 20, box.x + box.width - 20);
+		assert.ok(await strip.evaluate((el) => el.scrollLeft <= 2), "and back");
+		await tabs.first().tap();
+		await page.waitForTimeout(400);
+		assert.equal(await tabs.first().getAttribute("aria-selected"), "true");
+		// An iPhone with a field of the page in use can turn a touch into no click: the strip answers the finger itself, once.
+		await page.evaluate(() => { window.pressed = 0; addEventListener("click", (event) => { if (!event.target.closest("[data-dockkit-strip]")) return; if (event.isTrusted) event.stopImmediatePropagation(); else window.pressed++; }, true); });
+		const bar = page.frameLocator('iframe[title="DSH Browser"]:visible').locator("#omni");
+		await bar.tap();
+		assert.equal(await bar.evaluate((el) => document.activeElement === el), true);
+		await tabs.nth(1).tap();
+		await page.waitForTimeout(400);
+		assert.equal(await tabs.nth(1).getAttribute("aria-selected"), "true");
+		assert.equal(await page.evaluate(() => [...document.querySelectorAll('iframe[title="DSH Browser"]')].some((f) => f.contentDocument.activeElement?.id === "omni")), false, "the address bar is left");
+		await page.locator("[data-dockkit-add-tab]").tap();
+		for (let i = 0; i < 40 && await tabs.count() < 6; i++) await page.waitForTimeout(250);
+		assert.equal(await tabs.count(), 6, "+ opens a tab");
+		for (const id of await page.evaluate(() => [...document.querySelectorAll('iframe[title="DSH Browser"]')].map((f) => new URL(f.src).searchParams.get("tab")))) if (id && !opened.includes(id)) opened.push(id);
+		await page.locator("[data-dockkit-strip-chrome] button").last().tap();
+		await page.waitForTimeout(700);
+		assert.equal(await strip.isVisible(), false, "the side panel closes");
+		assert.equal(await page.evaluate(() => window.pressed), 3, "one press each");
+		await page.getByRole("button", { name: "Open right sidebar" }).tap();
+	} finally { for (const id of opened) await closeDockTab(page, id).catch(() => {}); }
+	record("tabs past the edge of a phone's tab strip are a swipe away", true);
 });
 
 await step("on a phone the panel's keyboard comes up for a field and leaves it in sight", async () => {
@@ -344,14 +380,12 @@ await step("on a phone the panel's keyboard comes up for a field and leaves it i
 	}
 	assert.ok(mode, "a tap in a field asked for its keyboard");
 	await page.evaluate(() => window.phoneKeyboard(true));
-	await frame.locator("#keys").waitFor({ timeout: 3000 });
+	await frame.locator('#kbbtn[aria-label="Hide keyboard"]').waitFor({ timeout: 3000 });
 	await page.waitForTimeout(400);
-	const keys = await frame.locator("#keys").boundingBox();
-	assert.ok(Math.abs(keys.y + keys.height - 430) <= 1, "the keys sit on the keyboard: " + JSON.stringify(keys));
 	await page.screenshot({ path: join(out, "phone-keyboard.png") });
-	await frame.getByRole("button", { name: "Hide", exact: true }).tap();
+	await frame.locator("#kbbtn").tap();
 	await page.evaluate(() => window.phoneKeyboard(false));
-	await frame.locator("#keys").waitFor({ state: "hidden", timeout: 3000 });
+	await frame.locator('#kbbtn[aria-label="Show keyboard"]').waitFor({ timeout: 3000 });
 	await page.close();
 	record("on a phone the panel's keyboard comes up for a field and leaves it in sight", true);
 });

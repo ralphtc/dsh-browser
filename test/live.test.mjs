@@ -105,6 +105,71 @@ test("a connection still sending holds the next picture back, and long holds low
 	assert.equal(ctl.starts.at(-1), QUALITY_STEPS[0], "keeping up brings quality back, a step every few seconds");
 });
 
+test("a phone also gets the page around its picture: nearest first, two at a time, after the picture; others get none of it", async () => {
+	const c = clock(), live = new LiveStreams({ now: c.now, timers: c.timers }), ctl = control(), tab = { tabId: "t1", profile: "p", navSeq: 3 };
+	const around = []; ctl.around = async (on) => { around.push(on); };
+	const desk = new FakeRes(), lite = new FakeRes(), res = new FakeRes(), of = (r, type) => r.messages().filter((m) => m.header.type === type).map((m) => m.header);
+	await live.open(tab, desk, ctl);
+	await live.open(tab, lite, ctl, { around: true, lite: true });
+	assert.deepEqual(around, [], "neither a desktop nor data saver has it made");
+	const id = await live.open(tab, res, ctl, { around: true });
+	assert.deepEqual(around, [true]);
+	live.onFrame({ ...frame(1), scroll: { x: 0, y: 1000 } }); live.ack(id, 1);
+	const tile = (y, navSeq = 3) => live.onTile({ tabId: "t1", navSeq, y, width: 390, height: 512, image: Buffer.from([y / 512]) });
+	for (const y of [0, 512, 1024, 1536, 2048]) tile(y);
+	assert.deepEqual(of(res, "tile").map((t) => t.y), [0, 512], "two on their way");
+	live.ackTile(id, of(res, "tile")[0].tile);
+	assert.deepEqual(of(res, "tile").map((t) => t.y), [0, 512, 1024], "then the one nearest to the screen");
+	live.ackTile(id, of(res, "tile")[1].tile); live.ackTile(id, of(res, "tile")[2].tile);
+	assert.deepEqual(of(res, "tile").map((t) => t.y), [0, 512, 1024, 1536, 2048]);
+	c.advance(7000); tile(1024);
+	assert.equal(of(res, "tile").at(-1).y, 1024, "changed, so again; lost confirmations hold nothing up for good");
+	live.ackTile(id, of(res, "tile").at(-1).tile);
+	live.onTile({ tabId: "t1", navSeq: 3, y: 1024, width: 700, height: 512, image: Buffer.from([9]) });
+	assert.deepEqual([of(res, "tile").at(-1).width, live.byTab.get("t1").tiles.size], [700, 1], "turned: only what is laid out for the new width");
+	// What stays in place belongs to a picture, and comes with it or, when it turns out later, right after it.
+	const part = (y) => [{ id: "9", x: 0, y, width: 390, height: 60, opacity: 1, look: "a" }], max = { x: 0, y: 5000 }, parts = (seq, y, image = "AAAA") => live.onParts({ tabId: "t1", navSeq: 3, seq, max, parts: part(y), images: { a: image } });
+	const told = () => res.messages().map((m) => m.header).filter((h) => h.type === "parts" || h.type === "frame").map((h) => [h.type, h.seq, h.parts?.[0].y, h.images?.a]);
+	parts(1, 0); parts(1, -20); parts(1, -20);
+	assert.deepEqual(told().slice(-2), [["parts", 1, 0, "AAAA"], ["parts", 1, -20, undefined]], "its own picture once, where it is whenever that is news");
+	for (const [seq, y] of [[2, -20], [3, -30], [4, -30]]) { live.onFrame({ ...frame(seq), parts: part(y) }); c.advance(40); }
+	assert.deepEqual(told().slice(-3), [["frame", 2, undefined, undefined], ["frame", 3, -30, undefined], ["frame", 4, undefined, undefined]], "with the picture it changed in");
+	live.onFrame({ ...frame(5), parts: part(-40) }); c.advance(40); parts(5, -50, "BBBB"); // (no room for picture 5 yet)
+	assert.deepEqual(told().at(-1), ["parts", 4, undefined, "BBBB"], "not before its picture");
+	live.ack(id, 4); c.advance(40);
+	assert.deepEqual(told().at(-1), ["frame", 5, -50, undefined]);
+	live.ack(id, 5);
+	for (const other of [desk, lite]) assert.equal(of(other, "tile").length + of(other, "parts").length, 0);
+	live.onEvent("navigated", { tabId: "t1", navSeq: 4 }); c.advance(7000);
+	const before = of(res, "tile").length; live.onFrame({ ...frame(2), navSeq: 4 }); live.ack(id, 2);
+	assert.equal(of(res, "tile").length, before, "nothing of the page before");
+	res.end();
+	assert.deepEqual(around, [true, false], "nobody to make it for");
+});
+
+test("what stays in place is told as it is when its picture leaves the encoder, not as it was when that went in", async () => {
+	const c = clock(), out = [];
+	const live = new LiveStreams({ now: c.now, timers: c.timers, encoders: () => ["any"], makeEncoder: ({ onUnit }) => ({ closed: false, close() { this.closed = true; }, encode(image, meta) { out.push(() => onUnit(Buffer.from("unit"), meta, { key: true })); } }) });
+	const res = new FakeRes(), part = (look) => [{ id: "9", x: 0, y: 500, width: 390, height: 60, opacity: 1, ...(look ? { look } : {}) }], max = { x: 0, y: 5000 };
+	const id = await live.open({ tabId: "t1", profile: "p", navSeq: 3 }, res, { ...control(), around: async () => {} }, { codec: "h264", around: true });
+	while (out.length) out.shift()();
+	live.onFrame({ ...frame(1), parts: part() }); // it has no picture of its own yet
+	live.onParts({ tabId: "t1", navSeq: 3, seq: 1, max, parts: part("a"), images: { a: "AAAA" } }); // now it has, while the encoder is still at it
+	while (out.length) out.shift()();
+	const last = () => res.messages().map((m) => m.header).filter((h) => h.parts && h.seq === 1).at(-1)?.parts;
+	assert.deepEqual(last(), part("a"));
+	live.onParts({ tabId: "t1", navSeq: 3, seq: 1, max, parts: part("b"), images: { b: "BBBB" } });
+	assert.deepEqual(last(), part("b"), "and what comes later is told at once");
+	live.onFrame({ ...frame(2), parts: part("c") });
+	live.onEvent("navigated", { tabId: "t1", navSeq: 4 });
+	while (out.length) out.shift()(); // the last picture of the page before leaves the encoder only now
+	live.ack(id, 2);
+	live.onFrame({ ...frame(3), navSeq: 4, parts: part("c") });
+	while (out.length) out.shift()();
+	assert.deepEqual(res.messages().at(-1).header.parts, part("c"), "a new page is told all of it, though the last one had the same");
+	res.end();
+});
+
 test("dialogs, a new page and a closed tab reach the page; the last page leaving stops the screencast", async () => {
 	const c = clock(), live = new LiveStreams({ now: c.now, timers: c.timers }), ctl = control(), res = new FakeRes();
 	await live.open({ tabId: "t1", profile: "p", navSeq: 3, dialog: { id: 1, type: "alert", message: "hi" } }, res, ctl);
@@ -117,6 +182,24 @@ test("dialogs, a new page and a closed tab reach the page; the last page leaving
 	assert.equal(ctl.stops, 0, "not at once: a page changing size reconnects right away");
 	c.advance(3000);
 	assert.equal(ctl.stops, 1);
+});
+
+test("a picture that comes while the page is reconnecting is kept for it: the stream goes on, and so does the page around the picture", async () => {
+	const c = clock(), live = new LiveStreams({ now: c.now, timers: c.timers }), ctl = control(), tab = { tabId: "t1", profile: "p", navSeq: 3 }, around = [];
+	ctl.around = async (on) => { around.push(on); };
+	const first = new FakeRes(), again = new FakeRes(), late = new FakeRes();
+	await live.open(tab, first, ctl, { around: true });
+	first.destroy();
+	assert.equal(live.onFrame(frame(1)), true, "nobody is told to stop drawing");
+	await live.open(tab, again, ctl, { around: true });
+	assert.deepEqual(again.frames().map((m) => m.header.seq), [1]);
+	again.destroy(); live.onFrame(frame(2)); c.advance(2500);
+	await live.open(tab, late, ctl, { around: true }); c.advance(100);
+	assert.equal(ctl.acks.at(-1), 2, "Chrome may draw on, however long ago that was");
+	assert.deepEqual([around, ctl.stops], [[true], 0]);
+	late.destroy(); c.advance(3100);
+	assert.equal(ctl.stops, 1);
+	assert.equal(live.onFrame(frame(3)), false, "after that a picture is one too many");
 });
 
 test("a link that keeps up at full quality gets up to 60 pictures a second; one that falls behind goes back to 30", async () => {
@@ -186,6 +269,54 @@ test("live pictures: Chrome pushes JPEG frames through the service as the page d
 		const seqs = res.frames().map((f) => f.header.seq);
 		assert.deepEqual(seqs.filter((x) => x > 0), [...seqs.filter((x) => x > 0)].sort((a, b) => a - b), "in order");
 		res.end();
+	} finally { await h.teardown(); }
+});
+
+/** A JPEG's own size. */
+function sizeOfJpeg(b) { for (let i = 2; i + 9 < b.length; i += 2 + b.readUInt16BE(i + 2)) if (b[i + 1] >= 0xc0 && b[i + 1] <= 0xc3) return { width: b.readUInt16BE(i + 7), height: b.readUInt16BE(i + 5) }; }
+
+test("a page loaded again that looks the same sends its live picture, too: the remote pages have dropped the last one", { timeout: 30000 }, async () => {
+	const h = await setup();
+	try {
+		const { tabId, profile } = await personTab(h, "/interact"), res = new FakeRes();
+		await h.service.humanStream(profile, tabId, { viewer: "v1" }, res);
+		const { stream } = res.messages()[0].header, confirm = setInterval(() => h.service.humanStreamAck(stream, 1e9), 50);
+		try {
+			await delay(1500);
+			const { navSeq } = res.frames().at(-1).header;
+			await h.service.humanInput(profile, tabId, { type: "reload" });
+			await delay(2500);
+			assert.ok(res.frames().some((f) => f.header.seq > 0 && f.header.navSeq > navSeq), "a picture of the page as loaded again");
+		} finally { clearInterval(confirm); }
+		res.end();
+	} finally { await h.teardown(); }
+});
+
+test("a tab that gets its size as it is first shown sends no picture in the old one, and the new one soon, also to a page that confirms late", { timeout: 40000 }, async () => {
+	const h = await setup();
+	try {
+		const shape = (w, h) => Math.log(w / h), seen = [];
+		for (const [width, height] of [[390, 670], [420, 800], [390, 670], [360, 640], [430, 760], [390, 670]]) {
+			const { tabId, profile } = await personTab(h, "/interact"), res = new FakeRes(), from = Date.now(), frames = [];
+			const write = res.write.bind(res); let id = "";
+			res.write = (buf) => {
+				for (const { header, image } of decodeMessages(buf)) {
+					if (header.type === "hello") id = header.stream;
+					if (header.type !== "frame") continue;
+					frames.push({ at: Date.now() - from, ...header.viewport, jpeg: sizeOfJpeg(image) });
+					setTimeout(() => h.service.humanStreamAck(id, header.seq), 400);
+				}
+				return write(buf);
+			};
+			await Promise.all([h.service.humanStream(profile, tabId, { viewer: "v1" }, res), h.service.humanResize(profile, tabId, { viewer: "v1", width, height, zoom: 1, fill: true, claim: true })]);
+			const right = (f) => f.width === width && f.height === height && Math.abs(shape(f.jpeg.width, f.jpeg.height) - shape(width, height)) < 0.03;
+			while (!frames.some(right) && Date.now() - from < 2500) await delay(20);
+			assert.ok(frames.some(right), `a picture at ${width}x${height}: ` + JSON.stringify(frames));
+			await delay(300);
+			seen.push(...frames);
+			res.end();
+		}
+		assert.deepEqual(seen.filter((f) => Math.abs(shape(f.jpeg.width, f.jpeg.height) - shape(f.width, f.height)) > 0.03), [], "each picture has the shape it says");
 	} finally { await h.teardown(); }
 });
 
@@ -315,7 +446,7 @@ test("a capped phone coalesces frames ahead of encoding without slowing the desk
 	const desktop = new FakeRes(), phone = new FakeRes(), full = control(), reduced = control();
 	full.capture = reduced.capture = async () => null;
 	const a = await live.open(tab, desktop, full);
-	const b = await live.open(tab, phone, reduced, { lite: true, fps: 5 });
+	const b = await live.open(tab, phone, reduced, { lite: true });
 	assert.deepEqual(reduced.starts, []);
 	for (let i = 1; i <= 60; i++) {
 		live.onFrame(frame(i, 8192));
@@ -323,13 +454,13 @@ test("a capped phone coalesces frames ahead of encoding without slowing the desk
 		c.advance(20);
 	}
 	assert.equal(desktop.frames().length, 60);
-	assert.equal(phone.frames().length, 7);
+	assert.equal(phone.frames().length, 13);
 	assert.equal(phone.frames().at(-1).header.seq, 60, "the last update is delivered even if the page stops drawing");
 	desktop.end();
 	assert.equal(reduced.starts.length, 1);
 	live.onFrame(frame(61));
 	phone.end(); c.advance(4000);
-	assert.equal(phone.frames().length, 7);
+	assert.equal(phone.frames().length, 13);
 	assert.equal(reduced.stops, 1);
 	assert.equal(live.byId.size, 0);
 });
@@ -338,7 +469,7 @@ test("a lone capped viewer paces Chrome and a navigation drops queued old images
 	const c = clock(), live = new LiveStreams({ now: c.now, timers: c.timers });
 	const ctl = control(), res = new FakeRes();
 	ctl.capture = async () => null;
-	const id = await live.open({ tabId: "t1", profile: "p", navSeq: 3 }, res, ctl, { lite: true, fps: -5 });
+	const id = await live.open({ tabId: "t1", profile: "p", navSeq: 3 }, res, ctl, { lite: true });
 	live.onFrame(frame(1)); live.ack(id, 1); c.advance(99);
 	assert.equal(ctl.acks.length, 0);
 	c.advance(1); assert.deepEqual(ctl.acks, [1]);

@@ -32,8 +32,6 @@ export function startSite(port = 0) {
 				if (!logged) return html(303, "", { location: "/login?next=/account" });
 				return html(200, page("Account", `<h1>Your account</h1><p>Signed in as synthetic</p><a href="/logout">Log out</a>`));
 			// A site whose sign-in page refuses this browser: the address asked for only ever leads there.
-			case "/members": return html(303, "", { location: "/signin/refused?continue=%2Fmembers&flow=once" });
-			case "/signin/refused": return html(200, page("Sign-in refused", "<h1>Couldn't sign you in</h1><p>This browser may not be secure.</p>"));
 			case "/logout": return html(303, "", { location: "/", "set-cookie": "sid=; Max-Age=0; Path=/" });
 			case "/apply/step1":
 				if (req.method === "POST") {
@@ -333,7 +331,7 @@ function spick(d){const v=String(sm+1).padStart(2,'0')+'/'+String(d).padStart(2,
 				return html(200, page("Payment received", `<h1>Thank you</h1><p>Payment received. Reference PAY-${state.submissions.length}.</p>`));
 			}
 			case "/big": return html(200, page("Big", `<h1>Catalogue</h1>` + Array.from({ length: 1500 }, (_, i) => `<p>Paragraph ${i} of synthetic catalogue text for bounding tests.</p><a href="/item/${i}">Item ${i}</a>`).join("")));
-			// Report native automation status from the real browser.
+			// What the real browser tells pages about automation.
 			case "/probe": return html(200, page("Probe", `<p id="probe"></p><script>document.getElementById('probe').textContent='webdriver='+String(navigator.webdriver);</script>`));
 			default: return html(404, page("Not found", "<h1>404</h1>"));
 		}

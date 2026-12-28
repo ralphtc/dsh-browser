@@ -326,18 +326,6 @@ test("page zoom is automatic until the person picks one: it says how much smalle
 	void fixture;
 });
 
-test("tabs that are away for a sign-in say so and offer nothing to press; one signing in on the computer has Done", { timeout: 30000 }, async (t) => {
-	const tab = (id, signIn) => ({ tabId: id, url: "https://" + id + ".example.test/", title: id, navSeq: 0, owner: "you", signIn });
-	const { page, waitAction } = await openViewer(t, { tabs: [{ tabId: "t1", url: "https://t1.example.test/", title: "t1", navSeq: 1, owner: "you" }, tab("other", "away"), tab("desk", "window")] });
-	await page.getByRole("tab", { name: /^other/ }).click();
-	await page.getByText("You are signing in on another page. This one opens again when you are done.").waitFor();
-	assert.equal(await page.locator("#signbar").isVisible(), false);
-	await page.getByRole("tab", { name: /^desk/ }).click();
-	await page.getByText("Sign in in the window on the computer running DSH, then press Done.").waitFor();
-	await page.locator("#signdone").click();
-	assert.ok(await waitAction((a) => a.action === "profile" && a.op === "finish-sign-in" || a.action === "return"));
-});
-
 test("page zoom is remembered per site, shown in the address bar, and reset from there", { timeout: 30000 }, async (t) => {
 	const { page } = await openViewer(t);
 	assert.equal(await page.locator("#zoomchip").isVisible(), false);
@@ -409,20 +397,23 @@ test("resizing the window resizes the page (while it is being resized, too) but 
 	fixture.reply = reply;
 });
 
-test("phone stream preferences survive reload, respect the network and pause in a collapsed dock", { timeout: 30000 }, async t => {
+test("the picture setting survives reload, follows data saving and Sharp overrules it; a collapsed dock pauses", { timeout: 30000 }, async t => {
 	const { page, fixture } = await openViewer(t, { phone: true });
 	const reads = path => fixture.reads.filter(url => url.pathname === "/api/" + path);
 	const stream = () => reads("stream").at(-1).searchParams;
 	assert.equal(stream().get("lite"), null);
 	await page.locator("#viewbtn").click();
-	await page.locator("#data-mode").selectOption("lite");
-	await page.locator("#frame-limit").selectOption("5");
+	const pressed = () => page.locator("#picture-row button[aria-pressed=true]").allTextContents();
+	assert.deepEqual(await pressed(), ["Auto"]);
+	assert.equal(stream().get("codec"), null, "sharp pictures on this computer's own network");
+	await page.getByRole("button", { name: "Save data" }).click();
+	assert.deepEqual(await pressed(), ["Save data"]);
 	assert.ok(await page.locator("#detail-once").isVisible());
 	await page.reload();
 	await page.locator("#frame").waitFor({ state: "visible" });
-	assert.equal(stream().get("fps"), "5");
 	assert.equal(stream().get("lite"), "1");
 	assert.equal(stream().get("q"), "52");
+	assert.equal(stream().get("codec"), await page.evaluate(() => typeof VideoDecoder === "function" ? "h264" : null), "as video wherever this browser can play it");
 	assert.ok(Number(stream().get("mw")) <= 960 && Number(stream().get("mh")) <= 960);
 	assert.equal(reads("frame").at(-1).searchParams.get("q"), "52");
 	await page.locator("#viewbtn").click();
@@ -430,14 +421,21 @@ test("phone stream preferences survive reload, respect the network and pause in 
 	await page.waitForTimeout(350);
 	assert.ok(reads("frame").some(url => url.searchParams.get("q") === "86"), "detail is available on demand");
 	await page.addInitScript(() => {
-		localStorage.removeItem("dshBrowserFrameLimit");
-		localStorage.removeItem("dshBrowserDataMode");
-		Object.defineProperty(navigator, "connection", { value: { effectiveType: "3g" } });
+		if (!sessionStorage.fresh) { sessionStorage.fresh = "1"; localStorage.removeItem("dshBrowserDataMode"); }
+		Object.defineProperty(navigator, "connection", { value: { effectiveType: "3g", saveData: true } });
 	});
 	await page.reload();
 	await page.locator("#frame").waitFor({ state: "visible" });
-	assert.equal(stream().get("fps"), "5");
-	assert.equal(stream().get("lite"), "1");
+	assert.equal(stream().get("lite"), "1", "Auto follows the browser's own data saving");
+	await page.locator("#viewbtn").click();
+	assert.deepEqual(await pressed(), ["Auto"]);
+	await page.getByRole("button", { name: "Sharp", exact: true }).click();
+	await page.waitForTimeout(400);
+	assert.notEqual(reads("frame").at(-1).searchParams.get("q"), "52", "Sharp shows at once");
+	assert.ok(await page.locator("#detail-once").isHidden());
+	await page.reload();
+	await page.locator("#frame").waitFor({ state: "visible" });
+	assert.deepEqual([stream().get("lite"), stream().get("codec"), stream().get("q")], [null, null, "72"], "and stays chosen: always full pictures");
 	await page.goto(new URL("/dock", page.url()).href);
 	const panel = page.locator("iframe");
 	const toggle = visible => panel.evaluate((el, on) => { el.style.display = on ? "block" : "none"; }, visible);

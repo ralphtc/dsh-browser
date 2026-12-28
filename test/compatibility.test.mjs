@@ -181,7 +181,7 @@ test("a workspace keeps one profile whether or not DSH stored the conversation y
 	assert.notEqual(workspaceProfile(root, { key: "--demo-long--", label }), first, "a profile recorded for another directory is never claimed");
 });
 
-test("a blocked sandbox moves to the installed Chrome, and a sign-in window never opens without one", async t => {
+test("a blocked sandbox moves to the installed Chrome", async t => {
 	const root = temp(t);
 	const service = new BrowserService({ root, config: RuntimeConfig({}), dshHome: root });
 	t.after(() => service.dispose());
@@ -197,10 +197,6 @@ test("a blocked sandbox moves to the installed Chrome, and a sign-in window neve
 	assert.equal(service.humanStatus().usingSystemChrome, !!system);
 	service.sandboxWorks = async () => false;
 	assert.equal((await service.sandboxedOptions("default")).blocked, true);
-	const display = process.env.DISPLAY;
-	process.env.DISPLAY = display || ":0";
-	try { await assert.rejects(service.openSignInWindow("default"), /sign-in window cannot open safely/); }
-	finally { if (display === undefined) delete process.env.DISPLAY; }
 	service.config.backend = "custom";
 	assert.equal((await service.sandboxedOptions("default")).blocked, false, "a browser the user chose is left to them");
 });

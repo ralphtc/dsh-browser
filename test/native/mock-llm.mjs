@@ -65,7 +65,7 @@ http.createServer((req, res) => {
 		const base = { id: "mock", object: "chat.completion.chunk", created: Math.floor(Date.now() / 1000), model: json.model };
 		const usage = { prompt_tokens: 100, completion_tokens: 10, total_tokens: 110 };
 		if (!m || !json.tools?.length) return sse(res, [{ ...base, choices: [{ index: 0, delta: { role: "assistant", content: "Browser test" }, finish_reason: "stop" }], usage }]);
-		const next = plan(m[1], m[2], results, messages.some((x) => x.role !== "tool" && x.role !== "system" && /done signing in themselves/.test(text(x.content))));
+		const next = plan(m[1], m[2], results, messages.some((x) => x.role !== "tool" && x.role !== "system" && /finished the step you asked for/.test(text(x.content))));
 		if (next.final) return sse(res, [{ ...base, choices: [{ index: 0, delta: { role: "assistant", content: next.final }, finish_reason: "stop" }], usage }]);
 		const [name, args] = next.tool;
 		sse(res, [{ ...base, choices: [{ index: 0, delta: { role: "assistant", content: null, tool_calls: [{ index: 0, id: "call_" + results.length + "_" + Date.now(), type: "function", function: { name, arguments: JSON.stringify(args) } }] }, finish_reason: null }] },

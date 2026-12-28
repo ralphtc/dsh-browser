@@ -26,7 +26,7 @@ async function measure(lite) {
 	try {
 		const { profile, tabId } = await service.humanNewTab("default", site.base + "/interact");
 		await delay(600);
-		const options = lite ? { lite, fps: 5, quality: 52, maxWidth: 960, maxHeight: 960 } : { quality: 72 };
+		const options = lite ? { lite, quality: 52, maxWidth: 960, maxHeight: 960 } : { quality: 72 };
 		await service.humanStream(profile, tabId, { viewer: "sample", ...options }, sink);
 		for (let i = 0; !frames && i < 100; i++) await delay(50);
 		assert.ok(frames, "missing first picture");
@@ -38,7 +38,7 @@ async function measure(lite) {
 		}
 		await delay(500);
 		assert.ok(frames > 1, "no updates while scrolling");
-		return { mode: lite ? "Low data" : "Full quality", frames, bytes, viewport };
+		return { mode: lite ? "Save data" : "Sharp", frames, bytes, viewport };
 	} finally {
 		sink.emit("close");
 		await teardown();

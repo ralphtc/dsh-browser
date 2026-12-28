@@ -141,7 +141,7 @@ test("window mode: agents share one window's tabs; user input pauses and resumes
 	// Takeover: the window comes forward; user input then holds control until returned.
 	const msg = await h.service.requestTakeover(A, { reason: "Sign in" });
 	assert.match(msg, new RegExp(`Takeover requested for tab ${tabA.tabId} \\(profile default\\)`));
-	assert.match(msg, /The user can sign in from the chat.s card/);
+	assert.match(msg, /The user can open this page from the chat.s takeover card/);
 	await mark(tabA.tabId, "ask");
 	await backend.request("humanInput", { tabId: tabA.tabId, type: "click", x: 0.5, y: 0.9 });
 	await sleep(600);
