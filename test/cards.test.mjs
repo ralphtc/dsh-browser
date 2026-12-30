@@ -130,11 +130,13 @@ test("the cards are blocks in the conversation where they were raised, outside t
 		entry("tool/result", 8, { ...at, message: { source: { callId: "c-cancel" }, content: [{ type: "text", text: "Cancelled." }] } }, "append"),
 		entry("tool/call", 9, { ...at, callId: "c-obs", name: "browser_observe", arguments: "{}" }),
 		entry("tool/result", 10, { ...at, message: { source: { callId: "c-obs" }, content: [{ type: "text", text: "Observation obs_1" }] } }, "append"),
+		entry("tool/call", 11, { ...at, callId: "c-preview", name: "browser_preview", arguments: JSON.stringify({ path: "index.html" }) }),
+		entry("tool/result", 12, { ...at, message: { source: { callId: "c-preview" }, content: [{ type: "text", text: "Opened workspace preview in tab t_0123456789ab" }] } }, "append"),
 	], false);
 	assembler.activateTarget("chat");
 	assembler.flush();
 	const nodes = assembler.snapshot("chat");
-	assert.deepEqual(nodes.map((n) => n.kind).sort(), [NODE.approval, NODE.takeover].sort(), "one block per approval and help request; none for other calls");
+	assert.deepEqual(nodes.map((n) => n.kind).sort(), [NODE.approval, NODE.takeover].sort(), "one block per approval and help request; none for other calls, such as a preview, which the side panel opens itself");
 	assert.ok(nodes.every((n) => n.groupTree === "turn" && n.location.turn.turn === 1));
 	assert.equal(nodes.find((n) => n.kind === NODE.approval).data.approval, "apv_ffe82ed6519c");
 	assert.equal(nodes.find((n) => n.kind === NODE.takeover).data.block.kind, "tool-result");

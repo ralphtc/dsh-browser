@@ -398,6 +398,7 @@ await step("browser dock opens for a live agent preview", async () => {
 	const frame = page.frameLocator('iframe[title="DSH Browser"]:visible');
 	await frame.getByRole("textbox", { name: "Address bar" }).waitFor();
 	assert.match(await frame.getByRole("textbox", { name: "Address bar" }).inputValue(), /^http:\/\/127\.0\.0\.1:/);
+	assert.equal(await page.getByRole("button", { name: "Open in side panel" }).count(), 0, "the panel opened by itself: no card for it");
 	const opened = page.waitForEvent("popup");
 	await page.getByRole("button", { name: "Open separate window" }).click();
 	const popup = await opened;
@@ -407,6 +408,22 @@ await step("browser dock opens for a live agent preview", async () => {
 	await popup.getByRole("button", { name: "Return to DSH side panel" }).click();
 	await page.waitForSelector('iframe[title="DSH Browser"][src*="tab=' + tab + '"]');
 	record("browser dock opens for a live agent preview", true);
+});
+
+await step("resizing the panel while an agent looks at a screenshot leaves the page alone and says so", async () => {
+	const page = await newPage();
+	await sendPrompt(page, `SCENARIO:thinking SITE:${site}`);
+	const frame = page.frameLocator('iframe[title="DSH Browser"]:visible'), note = frame.getByText("Page size is frozen while the agent uses it");
+	await frame.locator("#frame").waitFor({ timeout: 15000 });
+	await page.waitForTimeout(2500);
+	const { width, height } = page.viewportSize();
+	await page.setViewportSize({ width, height: Math.round(height * 0.6) });
+	await note.waitFor({ timeout: 5000 });
+	await page.screenshot({ path: join(out, "frozen.png") });
+	await waitText(page, /Finished thinking\. Last result: Clicked at 5,5/);
+	await note.waitFor({ state: "hidden", timeout: 8000 });
+	await page.close();
+	record("resizing the panel while an agent looks at a screenshot leaves the page alone and says so", true);
 });
 
 // --- Settings page ---------------------------------------------------------

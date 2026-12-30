@@ -65,6 +65,42 @@ for (const card of [true, false]) test(`the side panel's page is in a normal win
 	assert.equal(after.resizes, narrow.resizes, "sharp pictures do not resize the page");
 });
 
+for (const how of ["card", "software", "headless"]) test(`a workspace preview is ${how === "headless" ? "headless when tabs are" : `drawn like every other tab ${how === "card" ? "with this computer's graphics" : "without a graphics driver"}`}, and stays offline`, { skip: process.platform !== "linux" }, async (t) => {
+	const drivers = process.env.__EGL_VENDOR_LIBRARY_FILENAMES;
+	if (how === "software") process.env.__EGL_VENDOR_LIBRARY_FILENAMES = "/nonexistent";
+	t.after(() => { if (drivers === undefined) delete process.env.__EGL_VENDOR_LIBRARY_FILENAMES; else process.env.__EGL_VENDOR_LIBRARY_FILENAMES = drivers; });
+	const h = await setup({ display: how === "headless" ? "headless" : "dock" });
+	t.after(() => h.teardown());
+	let reached = 0;
+	const site = createServer((_req, res) => { reached++; res.setHeader("access-control-allow-origin", "*"); res.end("reached"); }).listen(0, "127.0.0.1");
+	await new Promise((r) => site.once("listening", r));
+	t.after(() => { site.closeAllConnections(); site.close(); });
+	h.file("scene.html", `<title>Scene</title><h1>Waiting</h1><script>
+(async () => {
+	const gl = document.createElement("canvas").getContext("webgl"), info = gl?.getExtension("WEBGL_debug_renderer_info");
+	const graphics = info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : "none";
+	const location = await new Promise((r) => navigator.geolocation.getCurrentPosition(() => r("allowed"), (e) => r("refused")));
+	const network = await fetch("http://127.0.0.1:${site.address().port}/").then(() => "reached", () => "blocked");
+	document.querySelector("h1").textContent = ["Report", graphics, location, network, /Headless/.test(navigator.userAgent) ? "headless" : "window", navigator.webdriver].join("|") + "|";
+})();
+</script>`);
+	const caller = h.caller("preview-chat");
+	await h.service.openPreview(caller, { path: "scene.html", size: "390x844" });
+	const { backend } = [...h.service.profiles.values()].find((profile) => profile.preview);
+	let seen;
+	for (let i = 0; i < 30 && !seen; i++) { seen = /Report\|(.*)\|/.exec(await h.service.observe(caller, { mode: "text" }))?.[1].split("|"); if (!seen) await new Promise((r) => setTimeout(r, 100)); }
+	assert.ok(seen, "the preview reports what it sees");
+	const [graphics, ...page] = seen;
+	assert.equal(backend.offscreen, how !== "headless");
+	if (how !== "card") assert.equal(backend.graphics, how === "software" ? "software" : null);
+	assert.notEqual(graphics, "none", "3D pages work with any graphics");
+	assert.equal(/swiftshader|llvmpipe/i.test(graphics), backend.graphics !== "card");
+	assert.deepEqual(page, ["refused", "blocked", how === "headless" ? "headless" : "window", "false"]);
+	assert.equal(reached, 0, "nothing on this computer was contacted");
+	assert.match(await h.service.observe(caller, { mode: "text" }), /Viewport 390x844/);
+	assert.equal((await h.service.humanFrame(backend.profile, h.service.current.get(caller.session))).title, "Scene");
+});
+
 test("headless stays available", async (t) => {
 	const h = await setup({ display: "headless" });
 	t.after(() => h.teardown());

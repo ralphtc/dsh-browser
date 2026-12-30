@@ -2,48 +2,58 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
 import {setup,refOf,obsId,existsSync} from "./harness.mjs";
-import {qa} from "../lib/qa.js";
 import {join} from "node:path";
 
-test("resize holds a preview through real clicks, keyboard input, navigation, sweeps and viewer updates",async t=>{
-	const h=await setup({viewportWidth:1100,viewportHeight:720,qaSettle:60});
+test("a preview holds the size it is tested at through clicks, reloads and viewer updates",async t=>{
+	const h=await setup({viewportWidth:1100,viewportHeight:720});
 	t.after(()=>h.teardown());
 	const s=h.service,c=h.caller("mobile");
 	h.file("a.html",`<style>@media(min-width:500px){button{display:none}}</style>
-		<input aria-label="name"><button onclick="this.textContent='clicked '+innerWidth">Small</button>`);
+		<input aria-label="name"><button onclick="this.textContent='clicked '+innerWidth">Small</button><p></p>
+		<script>onresize=()=>document.querySelector("p").textContent="now "+innerWidth+"x"+innerHeight;onresize()</script>`);
+	await assert.rejects(s.openPreview(c,{size:"390x844"}),/tab/i);
 	await s.openPreview(c,{path:"a.html"});
 	const tab=s.ownTab(c);
-	const run=(action,extra={})=>qa(s,c,{action,...extra});
-	const dimensions=async()=>{const r=JSON.parse((await run("audit")).text.split("\n")[1]).reports[0];return [r.width,r.height]};
+	const dimensions=async()=>/now (\d+x\d+)/.exec(await s.observe(c,{mode:"text"}))[1];
 	const old=await s.observe(c,{});
-	for(const sizes of [[],["0x0"],["360x800","400x700"],["360x2600"]])
-		await assert.rejects(run("resize",{sizes}));
-	assert.deepEqual(await dimensions(),[1100,720]);
-	await run("resize",{sizes:["360x800"]});
-	await assert.rejects(s.act(c,{action:"click",ref:refOf(old,"textbox","name"),observation:obsId(old)}),/stale|observe|changed/i);
+	for(const size of ["0x0","360x2600","360","4000x800",["360x800"],360])
+		await assert.rejects(s.openPreview(c,{size}),/WIDTHxHEIGHT/);
+	assert.equal(await dimensions(),"1100x720");
+	await s.act(c,{action:"fill",ref:refOf(old,"textbox","name"),observation:obsId(old),value:"kept"});
+	const shot=/shot_[0-9a-f]+/.exec((await s.screenshot(c,{attach:false})).text)?.[0];
+	assert.match(await s.openPreview(c,{size:"360x800"}),/The preview is 360x800\. Observe again/);
+	assert.equal(s.ownTab(c),tab,"the same tab");
+	await assert.rejects(s.act(c,{action:"click",ref:refOf(old,"textbox","name"),observation:obsId(old)}),/resized/);
+	if(shot) await assert.rejects(s.pointer(c,{screenshot:shot,x:5,y:5}),/changed/);
 	const obs=await s.observe(c,{});
+	assert.match(obs,/"kept"/,"the page was not loaded again");
 	await s.act(c,{action:"click",ref:refOf(obs,"button","Small"),observation:obsId(obs)});
 	assert.match(await s.observe(c,{}),/clicked 360/);
-	await run("viewports",{sizes:["780x440","1200x850"]});
-	await run("trace",{keys:["Tab"],observation:obsId(await s.observe(c,{})),samples:0});
-	assert.deepEqual(await dimensions(),[360,800]);
 	await s.navigate(c,{direction:"reload"});
-	assert.deepEqual(await dimensions(),[360,800]);
-	await run("reset_size");
-	assert.deepEqual(await dimensions(),[1100,720]);
-	await run("resize",{sizes:["375x667"]});
+	assert.equal(await dimensions(),"360x800");
+	assert.match(await s.openPreview(c,{size:"auto"}),/1100x720, the panel's own size/);
+	assert.equal(await dimensions(),"1100x720");
+	await s.openPreview(c,{size:"375x667"});
 	await s.humanResize(tab.profile,tab.tabId,{viewer:"user",width:1000,height:500});
 	await tab.viewJob;
-	assert.deepEqual(await dimensions(),[375,667]);
+	assert.equal(await dimensions(),"375x667");
 	await s.humanControl(tab.profile,tab.tabId,true);
 	s.sweepViews(); await tab.viewJob;
 	assert.deepEqual(tab.appliedViewport,{width:1000,height:500});
 	await s.humanControl(tab.profile,tab.tabId,false);
-	assert.deepEqual(await dimensions(),[375,667]);
-	await run("reset_size");
-	assert.deepEqual(await dimensions(),[1100,550]);
+	assert.equal(await dimensions(),"375x667");
+	await s.openPreview(c,{size:"auto"});
+	assert.equal(await dimensions(),"1100x550");
+	assert.match(await s.openPreview(c,{path:"a.html",size:"412x915"}),/The page is 412x915\./);
+	assert.equal(await dimensions(),"412x915");
 	await s.openPreview(c,{path:"a.html"});
-	assert.deepEqual(await dimensions(),[1100,720]);
+	assert.equal(await dimensions(),"1100x720","a new preview starts at the usual size");
+	h.file("wide.html","<div style='width:900px'>wide</div>");
+	assert.doesNotMatch(await s.openPreview(c,{path:"wide.html"}),/overflow/);
+	for(const size of ["390x844","360x800"]) assert.match(await s.openPreview(c,{size}),/px overflow/);
+	assert.doesNotMatch(await s.openPreview(c,{size:"1280x800"}),/overflow/);
+	await s.openTab(c,{url:h.site.base+"/"});
+	await assert.rejects(s.openPreview(c,{size:"390x844"}),/not a preview/);
 });
 
 test("preview round trips preserve binary bytes with one-time approval and isolate the source",async t=>{
@@ -67,7 +77,7 @@ test("preview round trips preserve binary bytes with one-time approval and isola
 	const args={ref:refOf(o,"button","Import"),observation:obsId(o),preview_download:token};
 	await assert.rejects(s.upload(c,{...args,preview_download:old}),/most recent/);
 	await assert.rejects(s.upload(c,{...args,path:"file"}),/alone/);
-	await assert.rejects(s.upload(c,{...args,expected_sha256:"0000"}),/no longer matches/);
+	await assert.rejects(s.upload(c,{...args,expected_sha256:"0000"}),/does not match expected_sha256/);
 	await assert.rejects(s.upload(h.caller("other"),{...args,tab:tab.tabId}),/No tab/);
 	const record=tab.downloads.at(-1),stamp=record.at;
 	record.at=new Date(0).toISOString();

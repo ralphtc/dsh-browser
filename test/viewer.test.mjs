@@ -53,7 +53,7 @@ test("a new tab opened from the remote page is shown, even when a tab list asked
 	}));
 	assert.equal(shown.selected, "about:blank", "the new tab stays selected");
 	assert.equal(shown.picture, false, "the previous tab's picture is not shown");
-	assert.match(shown.empty, /New tab/);
+	assert.match(shown.empty, /Search or enter an address/);
 	assert.equal(shown.address, "");
 });
 
@@ -95,7 +95,7 @@ test("the viewer marks active tabs and forwards a drag to the selected page", as
 	assert.deepEqual(dots, ["b agent", "b idle", "b "]);
 	const banner = async () => page.evaluate(() => getComputedStyle(document.getElementById("info")).display !== "none" ? document.getElementById("infotext").textContent : "");
 	await page.waitForTimeout(300);
-	assert.match(await banner(), /is working in this tab/);
+	assert.match(await banner(), /is using this tab/);
 	await page.goto(base + "?tab=t2");
 	await page.waitForSelector(".tab .b");
 	await page.waitForTimeout(300);

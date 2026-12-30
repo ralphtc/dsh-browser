@@ -3,11 +3,9 @@ import assert from "node:assert/strict";
 import { copyFileSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { setup, refOf, obsId } from "./harness.mjs";
-import { qa } from "../lib/qa.js";
-import { sessionDirName } from "../lib/files.js";
 
 test("mail demo saves the requested reply and fits both viewport widths", { timeout: 60000 }, async t => {
-	const h = await setup({ viewportWidth: 840, viewportHeight: 616, qaSettle: 200 });
+	const h = await setup({ viewportWidth: 840, viewportHeight: 616 });
 	t.after(() => h.teardown());
 	const s = h.service;
 	const caller = h.caller("mail-demo");
@@ -50,11 +48,11 @@ test("mail demo saves the requested reply and fits both viewport widths", { time
 	assert.ok(reopened.includes(reply), reopened);
 	await capture("reopened");
 
-	const result = await qa(s, caller, { action: "viewports", sizes: ["1280x800", "390x844"] });
-	const { reports, run } = JSON.parse(result.text.split("\n")[1]);
-	assert.deepEqual(reports.map(r => [r.width, r.height, r.overflowPx]), [[1280, 800, 0], [390, 844, 0]]);
-	if (record) {
-		const dir = join(s.root, "qa", sessionDirName(caller.session), run);
-		for (const [i, name] of ["desktop", "phone"].entries()) copyFileSync(join(dir, i + ".jpg"), join(out, name + ".jpg"));
+	for (const [name, size] of [["desktop", "1280x800"], ["phone", "390x844"]]) {
+		const resized = await s.openPreview(caller, { size });
+		assert.match(resized, new RegExp(`The preview is ${size}\\.`));
+		assert.doesNotMatch(resized, /overflow/);
+		assert.ok((await s.observe(caller, { mode: "text" })).includes(reply), "the saved reply is still open");
+		await capture(name);
 	}
 });

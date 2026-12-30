@@ -35,7 +35,14 @@ const PINNED = `<!doctype html><meta name="viewport" content="width=device-width
 // section lasts (from 840 to 2300), on the right one that sticks to the bottom until its section ends at 1800, in the
 // middle a header that a script takes out of the page beyond 200, and pushes up beyond 3000.
 const GROWS = `<!doctype html><meta name="viewport" content="width=device-width"><title>x</title><style>body{margin:0;font:20px sans-serif}p{margin:0;height:60px}</style><div id="above"></div>${"<p>On the page</p>".repeat(60)}<script>let far=false;addEventListener("scroll",()=>{if(scrollY>600)far=true;if(far&&scrollY<500&&document.title!=="grown"){above.style.height="260px";document.title="grown"}})</script>`;
-const ENDS = `<!doctype html><meta name="viewport" content="width=device-width"><title>x</title><style>body{margin:0;font:20px sans-serif}#box{height:420px;overflow-y:auto;background:#eee}p{margin:0;height:60px}</style><div id="box">${"<p>In the box</p>".repeat(40)}</div>${"<p>On the page</p>".repeat(25)}`;
+// Heavy work at every scroll, so that Chrome shows the page scrolled some frames late.
+const BUSY = LONG.replace("</a>", '</a><script>const work=(ms)=>{for(const end=performance.now()+ms;performance.now()<end;);};addEventListener("scroll",()=>work(40));addEventListener("wheel",()=>work(120),{passive:false})</script>');
+// The same blocks in a box that scrolls between a header and a bar at the bottom: the page itself does not.
+const APP = `<!doctype html><meta name="viewport" content="width=device-width"><title>App</title><style>html,body{margin:0;height:100%;overflow:hidden}#app{display:flex;flex-direction:column;height:100%}header,footer{flex:none;height:50px;background:rgb(0,200,0)}footer{background:rgb(0,0,220)}#box{flex:1;overflow-y:auto}.b{height:100px;text-align:right;font:20px sans-serif}</style>
+<div id="app"><header></header><div id="box"><script>for(let i=0;i<80;i++)document.write('<div class="b" style="background:rgb('+(20+i*2)+',30,30)">'+(i*7919).toString(36)+'</div>');onclick=(e)=>{document.title='block '+[...document.querySelectorAll('.b')].indexOf(e.target)}</script></div><footer></footer></div>`;
+// A box above the rest of a page that scrolls, too. (One that snaps scrolls by itself: from outside nobody knows where it stops.)
+const ENDS = `<!doctype html><meta name="viewport" content="width=device-width"><title>x</title><style>body{margin:0;font:20px sans-serif}#box{height:420px;overflow-y:auto;background:#eee;scroll-snap-type:y mandatory}p{margin:0;height:60px}</style><div id="box">${"<p>In the box</p>".repeat(40)}</div>${"<p>On the page</p>".repeat(25)}`;
+const PULLS = `<!doctype html><meta name="viewport" content="width=device-width"><title>x</title><style>body{margin:0;height:640px}div,iframe{height:100px;width:100%;border:0;display:block}#map{touch-action:none;background:#cde}#own,#chat{overflow-y:auto}#own{overscroll-behavior:contain}#chat{display:flex;flex-direction:column-reverse}p{flex:none;height:300px;margin:0;background:#eee}</style><div>Text</div><div id="map"></div><div id="own"><p>List</p></div><div id="chat"><p>Chat</p></div><iframe srcdoc="x"></iframe>`;
 const HEADERS = `<!doctype html><meta name="viewport" content="width=device-width"><title>Headers</title><style>body{margin:0;height:8000px;position:relative}.b,section{position:absolute}.b{left:0;right:0;height:100px}section{width:80px}
 #side{top:900px;left:0;height:1500px}#side div{position:sticky;top:60px;height:40px;background:rgb(0,190,190)}#low{top:0;right:0;height:1800px;display:flex;flex-direction:column;justify-content:flex-end}#low div{position:sticky;bottom:20px;height:40px;background:rgb(0,0,220)}
 header{position:absolute;top:0;left:100px;right:100px;height:50px;background:rgb(0,200,0);will-change:transform}header.on{position:fixed;top:-10px}header.up{top:-30px}</style>
@@ -45,11 +52,12 @@ const SWAPPED = HEADERS.replace("<header></header>", '<header></header><header i
 	.replace('const c=document.querySelector("header").classList;c.toggle("on",scrollY>200);c.toggle("up",scrollY>3000)', 'const far=scrollY>200;document.querySelector("header").hidden=far;other.hidden=!far');
 
 /** A phone showing DSH, its browser panel under a header. keyboard: "field" as an iPhone's, which follows the focused field; "api" as Chrome's on Android. */
+const BOTH = ENDS.replace("scroll-snap-type:y mandatory", "").replace(/In the box/g, (_, at) => "In the box " + (at * 7919).toString(36)).replace(/On the page/g, (_, at) => "On the page " + (at * 7919).toString(36));
 async function phone(t, path, { keyboard = "field", viewport = { width: 390, height: 760 }, around = true } = {}) {
 	const h = await setup();
 	if (!around) h.service.live.setAround = () => {}; // nothing of the page beyond the screen, as before it has arrived
 	t.after(() => h.teardown());
-	const site = createServer((req, res) => { res.setHeader("content-type", "text/html"); res.end({ "/form": FORM, "/wide": WIDE, "/long": LONG, "/frames": FRAMES, "/squares": SQUARES, "/card": CARD, "/pinned": PINNED, "/headers": HEADERS, "/swapped": SWAPPED, "/ends": ENDS, "/grows": GROWS }[req.url] ?? "<title>Other</title>other"); }).listen(0, "127.0.0.1");
+	const site = createServer((req, res) => { res.setHeader("content-type", "text/html"); res.end({ "/form": FORM, "/wide": WIDE, "/long": LONG, "/busy": BUSY, "/pulls": PULLS, "/frames": FRAMES, "/squares": SQUARES, "/card": CARD, "/pinned": PINNED, "/app": APP, "/both": BOTH, "/headers": HEADERS, "/swapped": SWAPPED, "/ends": ENDS, "/grows": GROWS }[req.url] ?? "<title>Other</title>other"); }).listen(0, "127.0.0.1");
 	await new Promise((r) => site.once("listening", r));
 	const base = "http://127.0.0.1:" + site.address().port;
 	let handler;
@@ -216,27 +224,33 @@ test("a page shown small is magnified while typing in it, and whole again afterw
 	await p.until("whole again", async () => { const a = await where(0, 0); return Math.abs(a.k - field.k) < 0.01 && Math.abs(a.x) < 1; });
 });
 
-test("a flick scrolls on and slows down; a touch stops it and clicks nothing; swiping in from the right edge goes forward", { timeout: 60_000 }, async (t) => {
+test("a flick goes on, slows down and ends where the page is, which goes ahead; a touch stops both and clicks nothing; swiping in from the right edge goes forward", { timeout: 60_000 }, async (t) => {
 	const p = await phone(t, "/long");
 	const scrolls = [], real = p.h.service.humanInput.bind(p.h.service), kinds = [];
 	p.h.service.humanInput = (profile, tabId, input, viewer) => { kinds.push(input.type); if (input.type === "wheel") scrolls.push({ at: Date.now(), by: input.deltaY }); return real(profile, tabId, input, viewer); };
 	const flick = async (pause = 0) => { await p.touch("touchStart", 200, 600); for (let i = 1; i <= 8; i++) { await wait(12); await p.touch("touchMove", 200, 600 - i * 30); } await wait(pause); await p.touch("touchEnd"); return Date.now(); };
-	let lifted = await flick();
-	await wait(1500);
-	const after = scrolls.filter((s) => s.at > lifted + 60).reduce((n, s) => n + s.by, 0);
-	assert.ok(after > 300, "it went on: " + after);
-	const early = scrolls.filter((s) => s.at > lifted + 60 && s.at < lifted + 360).reduce((n, s) => n + s.by, 0), late = scrolls.filter((s) => s.at > lifted + 1100 && s.at < lifted + 1400).reduce((n, s) => n + s.by, 0);
-	assert.ok(late < early, `slower and slower: ${early}, ${late}`);
-	await wait(1200);
-	lifted = await flick();
+	const backend = await p.h.service.backendFor(p.tab), top = async () => (await backend.request("pageState", { tabId: p.tab.tabId })).metrics.scrollY;
+	await p.until("the page beyond the screen", async () => p.frame.evaluate(() => document.querySelectorAll("#paper img").length >= 3));
+	// Where this screen is on the page: the slid page while it is ahead of the picture, else the picture's own place.
+	const here = () => p.frame.evaluate(() => { const a = document.getElementById("around"); return a.hidden ? null : -new DOMMatrix(getComputedStyle(document.getElementById("paper")).transform).f; });
+	await flick();
+	await wait(450);
+	const early = await top(); await wait(500); const mid = await here(); await wait(300); const later = await here();
+	await wait(1800);
+	assert.ok(early > 400, "the page went ahead at once: " + early);
+	assert.equal(await top(), early, "to where it ends");
+	if (mid !== null && later !== null) assert.ok(mid <= later && later <= early + 1, `this screen follows: ${mid}, ${later}, ${early}`);
+	assert.equal(await here(), null, "and is there: the picture shows again");
+	await flick();
 	await wait(150);
 	await p.page.touchscreen.tap(200, 400);
-	await wait(150);
-	const stopped = scrolls.length;
-	await wait(400);
-	assert.equal(scrolls.length, stopped, "stopped by the touch");
+	await wait(700);
+	const stopped = await top();
+	assert.ok(stopped > early && stopped < 2 * early - 40, `both stopped short of the end: ${early}, ${stopped}`);
+	await wait(500);
+	assert.deepEqual([await top(), await here()], [stopped, null], "in the same place");
 	assert.equal(kinds.includes("click"), false, "which clicked nothing");
-	lifted = await flick(200);
+	const lifted = await flick(200);
 	await wait(400);
 	assert.ok(scrolls.filter((s) => s.at > lifted + 80).reduce((n, s) => n + s.by, 0) < 60, "a finger that stopped before lifting scrolls no further");
 
@@ -298,6 +312,57 @@ async function weak(t, path = "/long") {
 	await wait(300); sent.length = 0;
 	return { ...p, sent, scrolled, shown, swipe, fingers, hold, release };
 }
+
+test("pulling down scrolls a list inside the page, and reloads only where nothing can scroll up; a flick in the list runs out by itself, and a touch stops it", { timeout: 60_000 }, async (t) => {
+	const p = await phone(t, "/ends"), kinds = [], real = p.h.service.humanInput.bind(p.h.service);
+	p.h.service.humanInput = (profile, tabId, input, viewer) => { kinds.push(input.type); return real(profile, tabId, input, viewer); };
+	const places = async () => (await p.h.service.backendFor(p.tab)).request("humanInput", { tabId: p.tab.tabId, type: "wheel", x: 0.5, y: 0.3, deltaX: 0, deltaY: 0, viewer: "test" });
+	const drag = async (from, to, hold = 200) => { await p.touch("touchStart", 200, from); for (let i = 1; i <= 8; i++) { await wait(25); await p.touch("touchMove", 200, from + (to - from) * i / 8); } await wait(hold); await p.touch("touchEnd"); await wait(200); };
+	const seq = () => p.h.service.live.byTab.get(p.tab.tabId).lastFrame.seq;
+	await drag(350, 150);
+	assert.equal((await places()).above, true, "the list is scrolled down");
+	await drag(150, 270);
+	assert.equal((await places()).above, true, "a part of the way back up");
+	assert.equal(kinds.includes("reload"), false, "that scrolled");
+	await drag(150, 380);
+	assert.equal((await places()).above, false, "at its top");
+	assert.equal(kinds.includes("reload"), false, "getting there is no pull either");
+	await drag(150, 380);
+	await p.until("now it reloads", async () => kinds.includes("reload"));
+	await wait(1200);
+	// The picture shows the list moving on after the finger has gone, until another touch.
+	kinds.length = 0;
+	await p.touch("touchStart", 200, 380); for (let i = 1; i <= 6; i++) { await wait(12); await p.touch("touchMove", 200, 380 - i * 25); } await p.touch("touchEnd");
+	await wait(250); const first = seq(); await wait(200); const second = seq();
+	assert.ok(second > first, "it goes on");
+	await p.page.touchscreen.tap(200, 300); await wait(200);
+	const still = seq(); await wait(400);
+	assert.ok(seq() - still <= 1, "stopped");
+	assert.deepEqual([kinds.includes("halt"), kinds.includes("click")], [true, false], "by a touch that clicked nothing");
+	await wait(300); await p.page.touchscreen.tap(200, 300);
+	await p.until("the next one does", async () => kinds.includes("click"));
+});
+
+test("pulling down is the page's own where it says so, as on a phone", { timeout: 60_000 }, async (t) => {
+	const p = await phone(t, "/pulls"), backend = await p.h.service.backendFor(p.tab);
+	const above = async (y) => (await backend.request("humanInput", { tabId: p.tab.tabId, type: "wheel", x: 0.5, y: y / p.size.height, deltaX: 0, deltaY: -1, viewer: "test" })).above;
+	assert.equal(await above(30), false, "plain text");
+	assert.equal(await above(130), true, "a map that takes every touch");
+	assert.equal(await above(230), true, "a list that keeps its pulls to itself");
+	assert.equal(await above(330), true, "a chat that begins at its bottom");
+	assert.equal(await above(430), true, "another document");
+});
+
+test("the live pictures go on over the pages of a tab, without starting over", { timeout: 60_000 }, async (t) => {
+	const p = await phone(t, "/pinned"), streams = [];
+	p.page.on("request", (r) => { if (r.url().includes("/api/stream?")) streams.push(r.url()); });
+	await p.h.service.humanNavigate("default", p.tab.tabId, p.tab.url.replace("/pinned", "/form"));
+	await p.until("the next page", async () => await p.remote() === "Form");
+	await p.until("its field takes a tap", async () => { await p.tap(100, 38); await wait(100); return p.up(); });
+	await p.page.keyboard.type("ann");
+	await p.until("and what is typed", async () => await p.remote() === "mail:ann");
+	assert.deepEqual(streams, []);
+});
 
 test("a finger on the part of the picture that has not arrived yet scrolls on, and taps nothing there", { timeout: 60_000 }, async (t) => {
 	const p = await weak(t);
@@ -461,8 +526,54 @@ async function headers(t, path = "/headers") {
 	};
 	await p.until("the page beyond the screen", async () => p.frame.evaluate(() => document.querySelectorAll("#paper img").length >= 4));
 	await rest();
-	return { ...p, rest, go, looks };
+	return { ...p, rest, go, looks, shownAt: at };
 }
+
+test("a box that scrolls in the page's place goes with the finger at once, and what is around it stays", { timeout: 60_000 }, async (t) => {
+	const p = await weak(t, "/app"), at = () => p.frame.evaluate(() => { const a = document.getElementById("around"), m = new DOMMatrix(getComputedStyle(document.getElementById("paper")).transform); return a.hidden ? null : -m.f; });
+	await p.until("the page beyond the screen", async () => p.frame.evaluate(() => document.querySelectorAll("#paper img").length >= 4));
+	await p.until("at rest the live picture", async () => await at() === null);
+	const height = p.size.height, near = (got, want, what) => assert.ok(got.every((v, i) => Math.abs(v - want[i]) < 20), `${what}: ${got} is not ${want}`);
+	const looks = async (what, y) => {
+		const ys = [70, 200, 350, height - 70], [head, foot, ...rows] = await colours(p, [200, 25], [200, height - 25], ...ys.map((v) => [100, v]));
+		near(head, [0, 200, 0], what + ", the header"); near(foot, [0, 0, 220], what + ", the bar at the bottom");
+		rows.forEach((c, i) => near(c, [20 + Math.floor((y + ys[i] - 50) / 100) * 2, 30, 30], `${what}, the page ${ys[i]} px down`));
+	};
+	p.hold("pictures");
+	await p.swipe(600, 460);
+	const first = await at(); assert.ok(first > 400, "it went with the finger: " + first); await looks("a swipe ahead", first);
+	await p.shot("phone-app");
+	await p.swipe(600, 400); assert.ok(await at() > first + 300); await looks("and another", await at());
+	await p.swipe(200, -300); await looks("and back", await at());
+	const now = await at(); await p.tap(100, 420);
+	await p.until("the block under the finger: ", async () => await p.remote() === "block " + Math.floor((now + 420 - 50) / 100));
+	p.release();
+	await p.until("the live picture again", async () => await at() === null);
+	await looks("the live picture", now);
+	// To the very top and no further, and pulling down there is for the browser again.
+	for (let i = 0; i < 4; i++) await p.swipe(150, -500);
+	await p.until("at the top", async () => (await (await p.h.service.backendFor(p.tab)).request("humanInput", { tabId: p.tab.tabId, type: "wheel", x: 0.5, y: 0.5, deltaX: 0, deltaY: 0, viewer: "test" })).above === false);
+	await p.until("the live picture there", async () => await at() === null);
+	await looks("at the top", 0);
+});
+
+test("where a page scrolls and a large box in it, too, the one under the finger goes with it", { timeout: 60_000 }, async (t) => {
+	const p = await weak(t, "/both"), live = () => p.h.service.live.byTab.get(p.tab.tabId).lastFrame.scroll;
+	const slides = () => p.frame.evaluate(() => !document.getElementById("around").hidden), rest = async () => { await p.until("the live picture", async () => !await slides()); await wait(300); };
+	const drag = async (from, by) => { p.hold("pictures"); await p.swipe(from, by); const at = await slides(); p.release(); await rest(); return at; };
+	await p.swipe(300, 60); await p.until("the box is what scrolls", () => live().box); await rest();
+	const { y, box } = live(); assert.deepEqual([box.y, box.height], [0, 420]);
+	assert.ok(await drag(300, 160), "the box, at once");
+	assert.ok(live().box?.id === box.id && live().y > y + 100, JSON.stringify(live()));
+	const inBox = live().y;
+	// Below the box it is the page.
+	await p.swipe(640, 60); await p.until("the page is what scrolls", () => !live().box && live().y > 0); await rest();
+	const page = live().y; assert.ok(await drag(640, 100), "the page, at once");
+	assert.ok(!live().box && live().y > page + 60, JSON.stringify(live()));
+	// And the box again, which has moved with the page and is where it was left.
+	await p.swipe(180, 40); await p.until("the box again", () => live().box); await rest();
+	assert.ok(live().box.y < 0 && live().y > inBox, JSON.stringify([live(), inBox]));
+});
 
 test("past the end of a page nothing is pushed off the screen by the next swipe; a box that scrolls by itself still goes with the finger", { timeout: 60_000 }, async (t) => {
 	const p = await weak(t, "/ends"), whose = [], real = p.h.service.humanInput;
@@ -547,12 +658,38 @@ test("where a header is not certain in the picture (it is sliding in), nothing o
 	assert.deepEqual(await green(), rows.filter((y) => y < 50), "all of it in its place");
 });
 
+test("where no tiles have come, the live pictures stay whole and stay where they were; past them it is the page's colour", { timeout: 60_000 }, async (t) => {
+	const p = await headers(t, "/pinned"), { live } = p.h.service, entry = live.byTab.get(p.tab.tabId), onTile = live.onTile;
+	live.onTile = () => {}; // none from here on: the phone has those of the page's top
+	await p.go(5000);
+	const { max, lastFrame: { parts, seq } } = entry, place = async () => { const y = await p.shownAt(); assert.notEqual(y, null, "ahead of the live picture"); return y; };
+	// A video or a button that has only now appeared: nobody knows yet whether it stays in place.
+	live.onParts({ tabId: p.tab.tabId, navSeq: p.tab.navSeq, seq, max, images: {}, parts: [...parts, { id: "x", x: 60, y: 90, width: 250, height: 200, new: true }] });
+	await wait(100);
+	const reds = async (what, ys) => { const y = await place(), seen = await colours(p, ...ys.map((v) => [150, v])); seen.forEach(([r], i) => assert.ok(Math.abs(r - (20 + 2 * Math.floor((y + ys[i]) / 100))) < 5, `${what}: ${r} at ${Math.round(y + ys[i])}`)); return y; };
+	const first = await (await p.swipe(400, 60), reds("nothing is cut out of the picture", [80, 130, 180, 230, 280, 400]));
+	assert.ok(first > 5030, "it went with the finger: " + first);
+	// The page goes on ahead, as with a flick: what is between here and there was in the picture before.
+	await p.h.service.humanInput("default", p.tab.tabId, { type: "wheel", x: 0.5, y: 0.5, deltaY: 500 }, "person");
+	p.release();
+	await p.until("the picture from further down", async () => entry.lastFrame.scroll.y > 5400); await wait(250);
+	if (await p.shownAt() !== null) await reds("the picture before it is still there", [80, 180, 280, 380]);
+	live.onTile = onTile;
+});
+
+test("a page that is slow to scroll is still taken to be the one that scrolls", { timeout: 60_000 }, async (t) => {
+	const p = await phone(t, "/busy"), said = [];
+	for (let i = 0; i < 8; i++) { await wait(400); said.push(await p.h.service.humanInput("default", p.tab.tabId, { type: "wheel", x: 0.5, y: 0.5, deltaY: i % 2 ? -300 : 600, glide: 60 }, "person")); } // a flick, from standing still
+	assert.deepEqual(said.map((r) => r.page).filter((page) => page === false), [], JSON.stringify(said));
+	assert.ok(said.some((r) => r.page === true));
+});
+
 test("on a dead spot scrolling goes on and taps wait, and it says so", { timeout: 60_000 }, async (t) => {
 	const p = await weak(t);
 	p.hold("all");
 	const note = p.frame.locator("#stream-status");
 	await note.waitFor({ state: "visible", timeout: 8000 });
-	assert.match(await note.textContent(), /delayed.*Scrolling still works/);
+	assert.match(await note.textContent(), /Slow connection/);
 	await p.shot("phone-delayed");
 	await p.swipe(600, 240);
 	await p.until("the scroll reached the page: ", async () => p.scrolled() > 200);
