@@ -100,7 +100,22 @@ test("in the panel on a phone: the whole page shows, and a tap at its far right 
 	t.after(async () => { await browser.close(); server.closeAllConnections(); server.close(); });
 	const page = await browser.newPage({ viewport: { width: 390, height: 760 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true });
 	await page.goto(`http://127.0.0.1:${server.address().port}${BASE}/viewer?tab=${tabId}&surface=dock`);
-	const shown = () => page.waitForFunction(() => document.getElementById("pzreset").textContent === "44%", null, { timeout: 15_000 }); // 390 of 896
+	// A one-pixel layout difference can change the rounded percentage. Check
+	// the fitted width and the label independently on both automatic fits.
+	const shown = async () => {
+		const end = Date.now() + 15_000;
+		const label = page.locator("#pzreset");
+		let measured;
+		do {
+			const width = tab.appliedViewport?.width, panel = tab.view?.width;
+			const text = await label.textContent();
+			measured = { width, panel, text };
+			if (panel === PANEL.width && Math.abs(width - PAGES.app[1]) <= 3 &&
+				text === Math.round(100 * panel / width) + "%") return;
+			await wait(100);
+		} while (Date.now() < end);
+		assert.fail("Expected the whole app at automatic zoom, measured " + JSON.stringify(measured));
+	};
 	await shown();
 	await wait(1000);
 	if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + "/wide-auto.png" });
