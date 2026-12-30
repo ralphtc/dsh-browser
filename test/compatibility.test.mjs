@@ -217,6 +217,23 @@ test("two projects sharing a session folder key and basename keep separate signe
 	assert.throws(() => workspaceProfile(root, other), /ownership/);
 });
 
+test("a conversation that moves to another directory keeps its project's profile, and files follow the directory", async t => {
+	const { service, ws } = fixture(t);
+	const agents = ["one", "two"].map(id => ({ session: { id, header: { cwd: ws.label } } }));
+	const names = [];
+	for (const agent of agents) {
+		const id = agent.session.id, own = ws.label + "/" + id;
+		await service.refreshWorkspace(id, { get: () => own, ensure: async () => own }, agent);
+		assert.equal(service.workspaces.get(id), own);
+		names.push(service.scopedProfile(id));
+	}
+	service.sessionDirectory = () => ws.label;
+	await service.learnWorkspace("viewer");
+	names.push(service.scopedProfile("viewer"));
+	assert.equal(new Set(names).size, 1);
+	assert.match(names[0], /^ws-/);
+});
+
 test("workspace changes invalidate stale login paths while viewer hints never grant file access", async t => {
 	const { service, ws } = fixture(t);
 	const agent = { session: { id: "s1" } };
@@ -228,13 +245,13 @@ test("workspace changes invalidate stale login paths while viewer hints never gr
 	await service.refreshWorkspace("s1", directories, agent);
 	assert.equal(calls, 1);
 	assert.equal(service.workspaces.get("s1"), cwd);
-	service.sessionDirectory = () => "/demo/third";
-	await service.learnWorkspace("s1");
-	assert.equal(service.workspaces.has("s1"), false);
-	assert.equal(service.workspaceOf("s1").label, "/demo/third");
 	service.sessionDirectory = () => { throw Error("not available"); };
 	await service.learnWorkspace("s1");
-	assert.equal(service.workspaceOf("s1"), null);
+	assert.equal(service.workspaceOf("s1").label, cwd);
+	service.sessionDirectory = () => "/demo/third";
+	await service.learnWorkspace("s1");
+	assert.equal(service.workspaces.get("s1"), cwd, "a hint grants no file access");
+	assert.equal(service.workspaceOf("s1").label, "/demo/third");
 	service.workspaces.set("s1", ws.label);
 	await service.refreshWorkspace("s1", { ensure() { throw Error("gone"); } }, agent);
 	assert.equal(service.workspaces.has("s1"), false);

@@ -30,9 +30,8 @@ a tab with unsaved changes is marked •.
   workspace (`.dsh-browser/downloads`).
 - **Upload buttons you click yourself** open a file picker on the device you
   clicked from: in the desktop window, your desktop's file dialog; in the
-  remote browser (the side panel, a separate window, a phone), a bar that
-  says the page asks for a file, whose **Choose file…** opens that device's
-  own picker. The file you pick goes to the page (up to the upload size limit
+  remote browser (the side panel, a separate window, a phone), a bar whose
+  **Choose file…** opens that device's own picker. The file you pick goes to the page (up to the upload size limit
   in Settings); **Cancel** tells the page you chose none. (The automation
   intercepts the browser's own file dialog, so the plugin shows one for your
   clicks.)
@@ -62,16 +61,17 @@ a tab with unsaved changes is marked •.
     opens a new tab. Back and Forward are greyed out where there is nowhere
     to go.
   - Scrolling moves the picture at once, by as much as the page will move,
-    and the page's next picture takes over where it is (a box that scrolls
-    inside the page waits for its picture). On a slow link this hides the
-    round trip. On a phone, some of the page above and below the screen is
-    there already and slides with your finger, while headers and other parts
-    that stay in place do so. What has not arrived yet (after a long flick, on
-    a page that has just opened, or with Save data) is empty until it does; a
-    finger there scrolls on and taps nothing.
-  - When no picture arrives for a few seconds, a line over the page says so.
-    You can keep scrolling: the page follows once the connection is back.
-    Taps and keys wait for a fresh picture.
+    and the page's next picture takes over where it is. On a slow link this
+    hides the round trip. On a phone, and on a computer away from home, some
+    of the page above and below the screen is there already and slides along,
+    while headers and other parts that stay in place do so. What has not
+    arrived yet (after a long flick, on a page that has just opened, or with
+    Save data) is empty until it does; a finger there scrolls on and taps
+    nothing. A list that scrolls inside the page, such as an inbox, waits for
+    its picture and glides on until the next one.
+  - When no picture arrives for a few seconds, **Slow connection…** shows over
+    the page. You can keep scrolling: the page follows once the connection is
+    back. Taps and keys wait until the page shows again.
   - **View options → Picture** is how the page reaches this device, and is
     remembered on it:
     - *Auto* (default) sends video (H.264) when the remote browser is opened
@@ -100,9 +100,10 @@ a tab with unsaved changes is marked •.
     area that takes dropped files gets them, as in Chrome).
   - In the side panel, a tab you have looked at stays loaded while you look
     at another (it asks for nothing meanwhile), so switching back is instant.
-  - On a phone, swipe in from the left edge to go back, and pull a page that
-    is at its top down to reload it; a sign shows the gesture and turns blue
-    once letting go will do it.
+  - On a phone, swipe in from the left edge to go back, and pull down to
+    reload once there is nothing more to scroll up, neither the page nor a list
+    under your finger; a sign shows the gesture and turns blue once letting go
+    will do it.
   - On a phone, a tap in a text field brings up the keyboard (with the field's
     kind of keyboard: numbers, email…) and a tap elsewhere puts it away; where
     the phone's browser cannot show it on its own (iPhone), the keyboard
@@ -155,7 +156,12 @@ a tab with unsaved changes is marked •.
   you last opened, focused, resized or used decides its size. A tab an agent
   is working in keeps the agents' width while the agent works, so the site's
   layout never changes under it: only its height follows your window, and only
-  between the agent's steps (page zoom waits too). When the agent is done, the
+  between the agent's steps (page zoom waits too). After a screenshot the height
+  waits too, for as long as the agent may still click on that picture: until its
+  next screenshot, which takes your window's shape of then, until the page changes,
+  or for a minute. If your window has another shape meanwhile, the page says **Page
+  size is frozen while the agent uses it**. Using the page yourself ends that at
+  once. When the agent is done, the
   page fills the window like your own tabs. About two minutes after the last
   page showing a tab is closed, the tab returns to its own size.
 - **Mouse and touch in the remote browser**: with a mouse, everything works as
@@ -174,9 +180,11 @@ a tab with unsaved changes is marked •.
   - A tap clicks; a tap just beside a small control lands on it, and a ripple
     shows where it landed. A swipe scrolls, and the picture follows your
     finger at once. A flick scrolls on and slows down; touch the picture to
-    stop it.
+    stop it. The page itself is at the end of the flick right away, so what it
+    loads on the way is there sooner.
   - Swipe in from the left edge to go back and from the right edge to go
-    forward. Pull down at the top of a page to reload it.
+    forward. Pull down at the top of a page to reload it. In a list that is not
+    at its top, such as an inbox, that scrolls the list.
   - Tap a text field and the phone's keyboard comes up, with the keys the field
     asks for (an email address, a number, a search). It goes when you tap
     elsewhere or a new page opens. If your phone holds it back, the keyboard
@@ -425,7 +433,7 @@ calls and the like then never ask again there (listed, and removable, in
 Settings under the per-site rules).
 
 **Rules.** Step approval reuse defaults to zero minutes. A positive value
-allows later steps on the same origin in the same session and workflow.
+allows later steps on the same origin in the same session.
 Explicit site rules and an explicit Ask rule take priority. For each kind choose **Ask** (an approval card), **Allow** (agents
 go ahead on their own judgement and are told to still ask you before anything
 you asked to review first) or **Reject** (the browser refuses it), under
@@ -501,13 +509,13 @@ anything.
 After a consequential action the plugin inspects the resulting page, saves a
 screenshot as evidence (kept 30 days by default) and reports whether the page
 shows errors, confirmation-like text, or nothing clear. A click is not proof:
-agents record the final outcome in their workflow after checking the site.
+agents are told to check the site before they say that something went through.
 
 If the connection to the browser is lost or the action times out around a
-submission, the attempt is recorded as **outcome uncertain**. The agent is told
-not to retry; within a workflow, a new submission is refused until the agent
-has inspected the site and recorded whether the first one went through.
-Two submissions for one workflow can never run at the same time. The plugin
+submission, the agent is told that the **outcome is uncertain** and not to
+retry. The same submission in the same conversation is refused for 15 minutes
+(adjustable in Settings) unless the agent has checked the site and says that the
+first one did not go through. DSH forgets this when it restarts. The plugin
 cannot guarantee exactly-once behaviour on arbitrary websites.
 
 ## 6. Recovery
@@ -517,22 +525,20 @@ cannot guarantee exactly-once behaviour on arbitrary websites.
 - **You press Stop**: the current browser wait or step is cancelled. A click
   that was already sent may still take effect; it is reported as uncertain.
 - **DSH or the browser restarts**: tabs are gone. Logins with persistent cookies
-  survive in the profile; unsaved form contents usually do not. Workflows keep
-  their checkpoints (last verified step, URL, questions, documents, submission
-  attempts); an attempt that was in progress becomes *uncertain*. Ask the agent
-  to continue the workflow — it reopens the site and observes it again.
+  survive in the profile; unsaved form contents usually do not. Ask the agent
+  to continue: it reopens the site and observes it again.
 - **The browser fails to start**: Settings shows the profile's last error and
   recent browser messages. Check the browser choice, use **Install browser**,
   or **Clear profile data** if the profile is damaged.
 
 ## 7. Files and privacy
 
-Screenshots, evidence, downloads and checkpoints stay on this computer under
+Screenshots, evidence and downloads stay on this computer under
 `$DSH_HOME/browser-automation/` (0700/0600). Regular downloads are also copied to the
 session workspace in `.dsh-browser/downloads/`. Isolated previews discard the
 browser's download file. When **Verify preview downloads** is on, only the
 latest eligible file is held for up to two minutes for approved re-import to
-its originating tab. The approved upload copy is removed at preview cleanup. Tool output, logs and
-checkpoints redact passwords, one-time codes, token-bearing URLs and session
+its originating tab. The approved upload copy is removed at preview cleanup. Tool output and logs
+redact passwords, one-time codes, token-bearing URLs and session
 secrets; screenshots can still show whatever personal information a page
 displays.

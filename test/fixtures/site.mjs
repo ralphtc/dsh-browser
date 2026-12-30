@@ -154,6 +154,8 @@ document.getElementById("v").addEventListener("scroll",(e)=>{document.title="v "
 <button data-testid="continue-button" onclick="document.title='continued'"><svg width="10" height="10"></svg></button>
 <label>Suggest <input id="sug" onkeydown="if(event.key==='Enter'){document.title='chose '+this.value}"></label>
 <form method="post" action="/apply/submit"><label>Note <input id="note" name="note"></label><button>Submit application</button></form>`));
+			case "/keys": return html(200, page("Keys", `<canvas width="200" height="100"></canvas><button onclick="state.textContent='started'">Start</button><p id="state">waiting</p><p>Keys: <span id="keys"></span></p>
+<script>const state=document.getElementById("state");document.addEventListener("keydown",(e)=>{document.getElementById("keys").textContent+="["+(e.key===" "?"Space":e.key)+"]"})</script>`));
 			case "/terms": return html(200, page("Create account", `<form method="post" action="/apply/submit"><label>Email Address <input name="email" value="jane@example.test"></label><label>Choose Password <input type="password" name="pw" autocomplete="new-password" value="synthetic-pass-1"></label><label>Retype Password <input type="password" name="pw2" autocomplete="new-password" value="synthetic-pass-1"></label>
 <div class="tou"><label onclick="void 0"><input type="checkbox" id="tou" name="tou"> Terms of Use Read and accept the data privacy statement. Required</label></div>
 <span role="checkbox" aria-checked="false" aria-label="Hear more about career opportunities" tabindex="0" onclick="this.setAttribute('aria-checked', String(this.getAttribute('aria-checked') !== 'true'))">Hear more about career opportunities</span>

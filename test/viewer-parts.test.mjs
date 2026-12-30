@@ -172,7 +172,7 @@ test("a page asking for a file shows a bar; the file chosen on this device is se
 	const { page, fixture, waitAction } = await openViewer(t);
 	fixture.tabs[0].chooser = { id: 7, multiple: false, accept: ".txt" };
 	await page.locator("#chooserbar").waitFor();
-	assert.equal(await page.locator("#choosertext").textContent(), "This page asks for a file.");
+	assert.equal(await page.locator("#choosertext").textContent(), "Choose a file for this page");
 	assert.equal(await page.locator("#chooserfile").getAttribute("accept"), ".txt");
 	await page.locator("#chooserfile").setInputFiles({ name: "résumé.txt", mimeType: "text/plain", buffer: Buffer.from("hello file") });
 	const chosen = await waitAction((a) => a.action === "choose-files");
@@ -367,17 +367,26 @@ test("phone gestures: a swipe in from the left edge goes back; pulling down a pa
 	const cdp = await page.context().newCDPSession(page);
 	const swipe = async (x0, y0, x1, y1) => {
 		await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: x0, y: y0 }] });
-		for (let i = 1; i <= 8; i++) await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x0 + (x1 - x0) * i / 8, y: y0 + (y1 - y0) * i / 8 }] });
+		for (let i = 1; i <= 8; i++) { await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x0 + (x1 - x0) * i / 8, y: y0 + (y1 - y0) * i / 8 }] }); await page.waitForTimeout(25); }
 		await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
 	};
 	await swipe(box.x + 6, box.y + 200, box.x + 160, box.y + 205);
 	assert.ok(await waitAction(inputOf("back")), "back");
+	// Pulling down scrolls up; only when the page answers that nothing there could does it reload.
+	const reloaded = () => fixture.actions.some((a) => a.inputs?.some((i) => i.type === "reload"));
+	let above = true;
+	fixture.reply = (b) => b.inputs?.some((i) => i.type === "wheel") ? { page: true, above } : undefined;
+	await swipe(box.x + 300, box.y + 40, box.x + 302, box.y + 200);
+	assert.ok(await waitAction(inputOf("wheel")), "it scrolls");
+	await page.waitForTimeout(300);
+	assert.equal(reloaded(), false, "there was more above");
+	above = false;
 	await swipe(box.x + 300, box.y + 40, box.x + 302, box.y + 200);
 	assert.ok(await waitAction(inputOf("reload")), "reload");
 	fixture.actions.length = 0;
 	await swipe(box.x + 300, box.y + 40, box.x + 302, box.y + 80); // not far enough: nothing
 	await page.waitForTimeout(400);
-	assert.equal(fixture.actions.some((a) => a.inputs?.some((i) => i.type === "reload")), false);
+	assert.equal(reloaded(), false);
 });
 
 test("resizing the window resizes the page (while it is being resized, too) but never reopens the picture stream", { timeout: 30000 }, async (t) => {
@@ -395,6 +404,24 @@ test("resizing the window resizes the page (while it is being resized, too) but 
 	assert.equal(sizes().at(-1)[0], 1180, "and the final size last");
 	assert.ok(new Set(streams).size <= 1, "the stream kept its size limits: " + JSON.stringify(streams));
 	fixture.reply = reply;
+});
+
+test("the panel says when the agent keeps the page at another size than the panel's, and does not ask to repair it", { timeout: 30000 }, async (t) => {
+	const { page, fixture } = await openViewer(t);
+	const note = page.locator("#frozen"), repairs = [], shape = (w) => page.evaluate((width) => { const p = document.getElementById("page"); return [Math.round(p.clientHeight * width), innerHeight - p.clientHeight, p.clientHeight]; }, w);
+	let mode = "agent"; fixture.reply = (b) => { if (b.action !== "resize") return; if (b.repair) repairs.push(mode); return { mode }; };
+	const [fits, bars] = await shape(800 / 550);
+	await page.setViewportSize({ width: fits, height: 700 }); await page.waitForTimeout(300);
+	assert.ok(await note.isHidden());
+	mode = "frozen"; await page.setViewportSize({ width: fits + 2, height: 700 }); await page.waitForTimeout(300);
+	assert.ok(await note.isHidden(), "the page has the panel's shape: nothing to explain");
+	await page.setViewportSize({ width: 600, height: 700 }); await note.waitFor({ state: "visible" });
+	assert.equal(await note.textContent(), "Page size is frozen while the agent uses it");
+	await page.waitForTimeout(7000);
+	assert.deepEqual(repairs, [], "a size the agent keeps is not a lost size");
+	assert.ok(await note.isVisible());
+	mode = "agent"; await note.waitFor({ state: "hidden", timeout: 4000 });
+	assert.ok(bars > 0);
 });
 
 test("the picture setting survives reload, follows data saving and Sharp overrules it; a collapsed dock pauses", { timeout: 30000 }, async t => {
@@ -449,4 +476,82 @@ test("the picture setting survives reload, follows data saving and Sharp overrul
 	await toggle(true);
 	await page.waitForTimeout(500);
 	assert.ok(fixture.reads.length > before);
+});
+
+test("the pictures of the page while it is scrolled: the newest over those before it, and no old copy of what stays in place", { timeout: 30000 }, async (t) => {
+	const from = VIEWER_HTML.indexOf(" const SCREENS = "), to = VIEWER_HTML.indexOf(" /** What stays in place, as it is with the page scrolled to y", from);
+	assert.ok(from > 0 && to > from, "the drawing in the page's script");
+	const browser = await chromium.launch({ executablePath: testChrome(), headless: true });
+	t.after(() => browser.close());
+	const page = await browser.newPage();
+	await page.setContent('<canvas id="shown"></canvas><canvas id="cuts"></canvas>');
+	const seen = await page.evaluate((code) => new Function(`
+		const windowIn = () => scrolling.frame.box ?? { x: 0, y: 0, ...frameViewport };
+		const dot = { id: "dot", x: 70, y: 170, width: 20, height: 20 }, around = { top: null, parts: [dot], tiles: new Map(), drawn: null, pictures: [], holes: new Set(), doubt: [] }, live = { seen: 0 }, scrolling = { frame: null }, frameViewport = { width: 100, height: 200 }, shown = document.getElementById("shown"), cuts = document.getElementById("cuts");
+		${code}
+		// The page is a tenth of its height in red; the dot is blue. Two picture pixels for one of the page.
+		const picture = (y) => { const c = document.createElement("canvas"); c.width = 200; c.height = 400; const g = c.getContext("2d"); for (let r = 0; r < 200; r++) { g.fillStyle = "rgb(" + Math.floor((y + r) / 10) + ",100,50)"; g.fillRect(0, r * 2, 200, 2); } g.fillStyle = "rgb(0,0,250)"; g.fillRect(140, 340, 40, 40); return c; };
+		const draw = (y, parts = [dot]) => { around.parts = parts; scrolling.frame = { x: 0, y }; drawShown(picture(y)); }, see = (y, parts) => { live.seen++; draw(y, parts); }, out = {};
+		// Its red; "soft" where that is only about right.
+		const at = (y, x = 20) => { const d = shown.getContext("2d").getImageData(x * 2, Math.round((y - around.top) * 2) + 1, 1, 1).data, page = Math.floor(y / 10); return !d[3] ? null : d[2] === 250 ? "dot" : d[0] === page ? page : Math.abs(d[0] - page) < 4 && Math.abs(d[2] - 50) < 4 ? "soft" : [...d].join(); };
+		const tile = (y, blanks = []) => around.tiles.set(y, { height: 512, blanks });
+		see(1000); out.first = [at(1000), at(1181, 80), at(1175, 60)];
+		see(1100); out.second = [at(1050), at(1250), at(1175, 80), at(1281, 80)];
+		see(1500); out.on = [at(1250), at(1650), at(1750)];
+		tile(1024); tile(1536); see(1510); out.tiles = [at(1671, 80), at(1685, 80)];
+		tile(1536, [[50, 1500, 50, 400]]); see(1600); out.blank = [at(1781, 80)]; wipeShown(1536, 512, 0); out.blank.push(at(1781, 80)); tile(1536); wipeShown(1536, 512, 0); out.blank.push(at(1781, 80));
+		tile(1536, [[0, 1500, 30, 400]]); see(1640); out.elsewhere = at(1821, 80);
+		wipeShown(1024, 512, 2); out.wiped = [at(1250), at(1530)];
+		wipeShown(1024, 512, live.seen); wipeShown(1536, 512, live.seen); out.all = [at(1530), at(1600), at(1700)];
+		around.tiles.clear(); see(1700, []); out.unknown = at(1880, 80);
+		draw(1700); out.known = at(1880, 80);
+		see(1720, [{ ...dot, new: true }]); out.piece = at(1900, 80);
+		see(1760, [{ ...dot, gone: true }]); out.gone = [at(1900, 80), at(1940, 80)];
+		see(2450); out.far = [at(2500), at(1780)];
+		around.top = null; around.pictures = []; const box = { x: 0, y: 40, width: 100, height: 100, id: "box" };
+		live.seen++; around.parts = []; for (const y of [0, 60]) { scrolling.frame = { x: 0, y, box }; drawShown(picture(y)); } out.box = [at(30), at(50), at(190), at(210)];
+		return out;`)(), VIEWER_HTML.slice(from, to));
+	assert.deepEqual(seen, {
+		first: [100, "soft", 117], // nothing else is known of the page behind the dot: the colours around it
+		second: [105, 125, 117, "soft"], // the picture before above it, and now what was behind the dot
+		on: [125, 165, null],
+		tiles: [167, null], // both the dot and its copy of the picture before are gone: the tile shows
+		blank: ["soft", "soft", null], // the tiles were made before the image there had loaded, until the last one
+		elsewhere: null, // that image is not behind the dot
+		wiped: [null, 153], // a tile replaces the pictures it was made after,
+		all: [null, null, 170], // but never the newest
+		unknown: "dot", known: "soft", // the same picture, once it is known what stays in place in it
+		piece: "dot", // what has only now appeared is most likely the page's:
+		gone: [190, "soft"], // when it turns out to stay in place, or did until a moment ago, no copy of it is left
+		far: [250, null],
+		box: [null, 5, 19, null], // of a box that scrolls in the page's place only what is in it, not what is above or below
+	});
+});
+
+test("a bar like frosted glass shows as the live picture has it, in its shape; one that moves, or fades out, shows its own picture", { timeout: 30000 }, async (t) => {
+	const from = VIEWER_HTML.indexOf(" /** What stays in place, as it is with the page scrolled to y"), to = VIEWER_HTML.indexOf(" function placeAround()", from);
+	assert.ok(from > 0 && to > from, "the drawing in the page's script");
+	const browser = await chromium.launch({ executablePath: testChrome(), headless: true });
+	t.after(() => browser.close());
+	const page = await browser.newPage();
+	await page.setContent('<canvas id="cuts" width="200" height="400"></canvas>');
+	const seen = await page.evaluate(async (code) => {
+		// The live picture is green; the bar is round at its ends, a white that half of the page shows through.
+		const canvas = (width, height, draw) => { const c = document.createElement("canvas"); c.width = width; c.height = height; draw(c.getContext("2d")); return c; };
+		const look = new Image(); look.src = canvas(80, 40, (g) => { g.fillStyle = "rgba(255,255,255,.5)"; g.roundRect(0, 0, 80, 40, 20); g.fill(); }).toDataURL(); await look.decode();
+		const picture = canvas(200, 400, (g) => { g.fillStyle = "rgb(0,200,0)"; g.fillRect(0, 0, 200, 400); });
+		return new Function("look", "picture", `
+			const around = { looks: new Map([["bar", look]]), parts: [], picture, places: "" }, frameViewport = { width: 100, height: 200 }, cuts = document.getElementById("cuts"), partTop = (p) => p.top ?? p.y;
+			${code}
+			const bar = { id: 1, look: "bar", x: 10, y: 150, width: 80, height: 40, opacity: 1, glass: true }, at = (x, y) => [...cuts.getContext("2d").getImageData(x * 2, y * 2, 1, 1).data];
+			const place = (part) => { around.parts = [{ ...bar, ...part }]; placeParts(0); return { own: !look.hidden, middle: at(50, 170), corner: at(11, 151)[3], mask: look.style.maskImage, blur: look.style.backdropFilter }; };
+			return { glass: place({}), moved: place({ top: 140 }), loose: place({ loose: true }), fade: place({ glass: undefined, fade: "linear-gradient(rgb(0, 0, 0), rgba(0, 0, 0, 0))" }), again: place({}) };`)(look, picture);
+	}, VIEWER_HTML.slice(from, to));
+	for (const glass of [seen.glass, seen.again]) {
+		const [r, g, b, a] = glass.middle;
+		assert.ok(!glass.own && r < 6 && Math.abs(g - 200) < 6 && b < 6 && a > 215 && glass.corner === 0, "cut out of the picture, with its round corners: " + JSON.stringify(glass));
+	}
+	for (const other of [seen.moved, seen.loose, seen.fade]) assert.ok(other.own && other.middle[3] === 0, "its own picture alone: " + JSON.stringify(other));
+	assert.match(seen.fade.mask, /^linear-gradient/);
+	assert.equal(seen.moved.mask + seen.fade.blur + seen.moved.blur, "", "nothing else is laid over the page");
 });

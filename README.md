@@ -5,7 +5,7 @@
 Watch an agent work in Chrome from **DeepSeek Harness**. Follow its tabs, take
 over when you need to sign in, and review sensitive actions before they run.
 Test a local web app in a separate browser profile with no access to your
-signed-in tabs.
+signed-in tabs. Resize the preview to check a phone or desktop layout without reloading it.
 
 **DSH Web** · **Linux x64** · **MIT** · **Release candidate**
 
@@ -30,7 +30,7 @@ To try it with your own model, open this repository as a DSH workspace and give 
 > Test the saved message at 1280 × 800 and 390 × 844. Report any horizontal
 > overflow and show me both screenshots.
 
-The standalone test runs the same workflow without a model or mail service.
+The standalone test runs the same task without a model or mail service.
 It checks the reopened draft against the original reply and measures
 horizontal overflow at both sizes.
 
@@ -92,14 +92,6 @@ Use DSH Web on Linux x64 with a Node.js version supported by your DSH
 installation. The plugin itself requires Node.js 22.13 or newer. The host
 supplies the DSH APIs. Chrome requires its usual system libraries.
 
-| DSH Web | Plugin | Local or CI verification on Linux x64 with Node.js 24.24.0 |
-| --- | --- | --- |
-| 0.4.0-rc.1 | 0.64.0-rc.1 | Local native UI, mobile scrolling, in-tab sign-in, reconnect, approvals and package rollback |
-| 0.4.0-rc.1 | 0.63.0-rc.5 | Local native UI, desktop and phone layouts, reconnect and approvals |
-| 0.3.0-rc.4 | 0.63.0-rc.5 | Local package, native UI, upgrade and rollback on Ubuntu 26.04 |
-| 0.3.0-rc.4 | 0.63.0-rc.4 | Fresh install, startup, status API and native UI |
-| 0.3.0-rc.3 and 0.2.3-alpha.3 | 0.63.0-rc.4 | Fresh install, startup and status API only |
-
 Choose the **plugin .tgz** from [Releases](https://github.com/ralphtc/dsh-browser/releases).
 If no release is available, [build the package](#build-from-source).
 The source archive contains tests and maintenance tools for contributors.
@@ -126,7 +118,7 @@ broader access. Review any existing rules when upgrading.
 | Goal | Suggested setting | Tradeoff |
 | --- | --- | --- |
 | Stay signed in across tasks | Sign in manually in a workspace profile | Other conversations in that workspace share cookies |
-| Finish a long form | Try five minutes of step reuse | Later steps in the same session, workflow and origin can proceed without another prompt |
+| Finish a long form | Try five minutes of step reuse | Later steps in the same session and origin can proceed without another prompt |
 | Repeat a trusted workflow | Allow only form steps on a specific host | The rule persists and includes subdomains |
 | Separate sensitive accounts | Use conversation profiles | More sign-ins |
 
@@ -145,7 +137,7 @@ constrain separate tools with shell or network access.
 
 ## Defaults and upgrades
 
-See the [0.62 upgrade and rollback guide](docs/UPGRADING.md). Run
+See the [upgrade and rollback guide](docs/UPGRADING.md). Run
 `npm run install:dsh -- --check` from source to inspect the default
 runtime before installation. This check makes no changes.
 
@@ -207,20 +199,18 @@ directories out of releases.
 | Tool | Purpose |
 |---|---|
 | `browser_controls` | Show the user a card with a button that opens the browser |
-| `browser_status` | Backend, profiles, your tabs, takeover state, workflows, image support |
+| `browser_status` | Backend, profiles, your tabs, takeover state, image support |
 | `browser_tabs` | list / new / select / close your tabs (popups from your tabs are yours) |
-| `browser_preview` | Open workspace HTML in an isolated preview browser with optional local assets and a view in the side panel |
+| `browser_preview` | Open workspace HTML in an isolated preview browser with optional local assets and a view in the side panel. `size` shows it at a phone or desktop size |
 | `browser_navigate` | URL (http/https), back, forward, reload |
 | `browser_observe` | Structured page observations, compact fields with `mode=form` (invalid fields first), text paging, and `mode=diagnostics` for workspace previews |
 | `browser_act` | click, double_click, fill, clear, type, select (native and custom dropdowns: searches and scrolls their lists, refuses an ambiguous partial match), date (types the field's own format or works the site's calendar), check, uncheck, press, hover, scroll, fill_form — always against the latest observation id |
 | `browser_upload` | Upload one authorized file (workspace or configured folders) with SHA-256 identity |
 | `browser_dialog` | Answer alert/confirm/prompt/beforeunload |
-| `browser_qa` | Inspect layout, contrast, keyboard navigation, motion and media in workspace previews |
 | `browser_screenshot` | Saves a JPEG of the viewport, one element, 2–4 consecutive screens (`screens`), or the full page. Use `attach: true` or omit it for visual inspection when the model supports image input and screenshot attachments are enabled. Use `attach: false` for a saved file only, or `marks: false` for a clean image. |
 | `browser_pointer` | Coordinate click/move/wheel from a fresh viewport screenshot |
 | `browser_wait` | Bounded waits: text, text_gone, url, navigation, download, dialog, human_return |
 | `browser_takeover` | Ask the user to take over a tab (sign-in without credentials, codes, CAPTCHAs, payments, visual controls) |
-| `browser_workflow` | Durable checkpoints, document hashes, submission attempts and outcomes |
 
 ### Preview workspace HTML
 
@@ -232,12 +222,19 @@ tools and the remote browser viewer with the resulting tab. Reload after edits
 and use `browser_observe` with `mode=diagnostics` for JavaScript errors,
 console warnings and failed asset loads.
 
+To check a layout, give a `size`: `{"size":"390x844"}` shows the open preview as wide and
+high as a phone, `{"size":"1280x800"}` as a desktop window, and `{"size":"auto"}`
+returns to the panel's own size. The page is not loaded again, so what was
+typed or opened stays. The preview also reports horizontal overflow, broken
+images, text with low contrast and controls that are invisible but take the
+keyboard focus. **Preview checks on navigation** turns those reports off.
+
 Each preview runs in a temporary browser profile of its own, with network
-access blocked and none of your sign-ins. In desktop mode that browser is its
-own window, so the page draws natively (WebGL and canvas on the GPU, at full
-frame rate) and takes your mouse and keyboard directly; without a desktop it
-runs headless and the remote browser viewer shows it. A conversation keeps one
-preview: opening another closes the earlier one.
+access blocked and none of your sign-ins. On Linux the graphics card draws it
+like your other tabs, or software when there is no usable card. In desktop mode
+that browser is its own window and takes your mouse and keyboard directly;
+otherwise the side panel shows it. A conversation keeps one preview: opening
+another closes the earlier one.
 They serve regular, non-hidden files with supported web asset types, up to
 32 MiB per file. Bundle third-party assets locally. Closing the preview or
 disposing of its DSH session discards the profile and keeps the workspace files.
@@ -266,7 +263,7 @@ DSH host process                                   worker process (one per profi
 │ browser_* tools (dsh-tools)         │◄────────► │ Playwright MCP 0.0.83                │
 │ ownership, leases, observations     │           │   createConnection(config, () => ctx)│
 │ native approvals (dsh-user-approval)│           │ persistent Chromium context          │
-│ native attachments, workflow store  │           │   (playwright-core, same build)      │
+│ native attachments                  │           │   (playwright-core, same build)      │
 │ Settings page + takeover routes     │           │ narrow read-only page inspection     │
 │ (DSH route admission: signed in)    │           │ tab ids, downloads, user-input watch │
 └─────────────────────────────────────┘           └──────────────────────────────────────┘
@@ -307,6 +304,6 @@ never clicks controls or starts another navigation. In Advanced settings,
 15,000. Zero reports the current state immediately. Repeated observations
 of the same pending page do not start another wait.
 
-**Runtime.** Profiles, the managed Chromium, evidence, screenshots and
-checkpoints live in `$DSH_HOME/browser-automation/` (mode 0700), never in the
-plugin source. Browser processes get a minimal environment (no API keys).
+**Runtime.** Profiles, the managed Chromium, evidence and screenshots live in
+`$DSH_HOME/browser-automation/` (mode 0700), never in the plugin source.
+Browser processes get a minimal environment (no API keys).

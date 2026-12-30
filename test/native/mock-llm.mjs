@@ -27,6 +27,12 @@ function plan(scenario, site, results, told) {
 			() => ["browser_screenshot", {}],
 		],
 		preview: [() => ["browser_preview", { url: site + "/" }]],
+		// Looks, thinks for a while (time to resize the panel), then clicks on what it saw.
+		thinking: [
+			() => ["browser_tabs", { action: "new", url: site + "/" }],
+			() => ["browser_screenshot", {}],
+			() => ["browser_pointer", { screenshot: /shot_[0-9a-f]+/.exec(last)?.[0], x: 5, y: 5 }, 9000],
+		],
 		browserpages: [
 			() => ["browser_tabs", { action: "new", url: site + "/" }],
 			() => ["browser_tabs", { action: "new" }],
@@ -67,8 +73,8 @@ http.createServer((req, res) => {
 		if (!m || !json.tools?.length) return sse(res, [{ ...base, choices: [{ index: 0, delta: { role: "assistant", content: "Browser test" }, finish_reason: "stop" }], usage }]);
 		const next = plan(m[1], m[2], results, messages.some((x) => x.role !== "tool" && x.role !== "system" && /finished the step you asked for/.test(text(x.content))));
 		if (next.final) return sse(res, [{ ...base, choices: [{ index: 0, delta: { role: "assistant", content: next.final }, finish_reason: "stop" }], usage }]);
-		const [name, args] = next.tool;
-		sse(res, [{ ...base, choices: [{ index: 0, delta: { role: "assistant", content: null, tool_calls: [{ index: 0, id: "call_" + results.length + "_" + Date.now(), type: "function", function: { name, arguments: JSON.stringify(args) } }] }, finish_reason: null }] },
-			{ ...base, choices: [{ index: 0, delta: {}, finish_reason: "tool_calls" }], usage }]);
+		const [name, args, wait = 0] = next.tool;
+		setTimeout(() => sse(res, [{ ...base, choices: [{ index: 0, delta: { role: "assistant", content: null, tool_calls: [{ index: 0, id: "call_" + results.length + "_" + Date.now(), type: "function", function: { name, arguments: JSON.stringify(args) } }] }, finish_reason: null }] },
+			{ ...base, choices: [{ index: 0, delta: {}, finish_reason: "tool_calls" }], usage }]), wait);
 	});
 }).listen(port, "127.0.0.1", () => { if (log) writeFileSync(log, ""); console.log("mock llm on " + port); });

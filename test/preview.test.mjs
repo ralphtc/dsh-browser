@@ -115,6 +115,21 @@ test("workspace preview renders local assets, reports browser errors, reloads ed
 	assert.equal(existsSync(entry.dir), false);
 });
 
+test("an agent sees and uses controls whose words have a colon, a # or braces", async (t) => {
+	const h = await setup();
+	t.after(() => h.teardown());
+	const caller = h.caller("preview-chat");
+	h.file("words.html", `<title>Words</title><h1>Inbox: 2 new</h1><p id="said">Nothing yet</p><a href="#a">Issue #12</a><label>Total: EUR <input></label>
+		<button>Undo {last}</button><button onclick="document.querySelector('#said').textContent = 'Opened: ' + this.textContent">Re: it's "fine"</button>`);
+	await h.service.openPreview(caller, { path: "words.html" });
+	const seen = await h.service.observe(caller, {});
+	assert.match(seen, /Inbox: 2 new/);
+	for (const [role, name] of [["link", "Issue #12"], ["textbox", "Total: EUR"], ["button", "Undo {last}"]]) assert.ok(refOf(seen, role, name), name);
+	const ref = /^- (e\d+) button "Re: it's/m.exec(seen)?.[1];
+	await h.service.act(caller, { action: "click", observation: obsId(seen), ref, intent: "open" });
+	assert.match(await h.service.observe(caller, { mode: "text" }), /Opened: Re: it's "fine"/);
+});
+
 test("standalone preview is scoped to its HTML file and current workspace", async (t) => {
 	const h = await setup();
 	t.after(() => h.teardown());

@@ -7,7 +7,6 @@ import { actionFingerprint, classifyActivation, classifyDialog, classifyNavigati
 import { parseResponse, parseSnapshot, walk } from "../lib/mcp-parse.js";
 import { renderObservation } from "../lib/observe.js";
 import { resolveUpload } from "../lib/files.js";
-import { WorkflowStore } from "../lib/workflows.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const tmp = () => { mkdirSync(join(here, "..", ".test-runtime"), { recursive: true }); return mkdtempSync(join(here, "..", ".test-runtime", "unit-")); };
@@ -183,6 +182,33 @@ test("MCP responses and snapshots parse; observation redacts sensitive values an
 	assert.ok(queried.text.length < 1000);
 });
 
+test("elements and text that the snapshot quotes are read like any other", () => {
+	const snap = [`- generic [ref=e1]:`,
+		`  - 'heading "Note: a title" [level=2] [ref=e2]'`,
+		`  - 'button "Save: now" [ref=e3]'`,
+		`  - 'link "Issue #12" [ref=e4] [cursor=pointer]':`,
+		`    - /url: "#a"`,
+		`  - 'button "It''s {x}: \\"y\\"" [disabled] [ref=e5]'`,
+		`  - 'textbox "Access token: main" [ref=e6]': s3cret-value`,
+		`  - 'group "Row: 1" [ref=e7]':`,
+		`    - button "Open" [ref=e8]`,
+		`  - paragraph [ref=e9]: "Price: 5 {json: \\"a\\"} C:\\\\new"`,
+		`  - text: "say \\"hi\\": now"`,
+		`  - paragraph [ref=e10]: 'tis fine'`].join("\n");
+	const nodes = [...walk(parseSnapshot(snap))], byRef = (ref) => nodes.find((n) => n.ref === ref);
+	assert.deepEqual(["e2", "e3", "e4", "e5", "e6", "e7"].map((ref) => [byRef(ref).role, byRef(ref).name]), [
+		["heading", "Note: a title"], ["button", "Save: now"], ["link", "Issue #12"], ["button", `It's {x}: "y"`], ["textbox", "Access token: main"], ["group", "Row: 1"]]);
+	assert.equal(byRef("e4").props.url, "#a");
+	assert.equal(byRef("e5").attrs.disabled, true);
+	assert.deepEqual(byRef("e7").children.map((n) => n.name), ["Open"], "what is inside a quoted element stays inside it");
+	assert.equal(byRef("e9").value, `Price: 5 {json: "a"} C:\\new`);
+	assert.equal(nodes.find((n) => n.role === "text").value, `say "hi": now`);
+	assert.equal(byRef("e10").value, "'tis fine'");
+	const { text } = renderObservation({ snapshot: snap, state: { url: "http://site.test/" } });
+	for (const line of [/e3 button "Save: now"/, /e4 link "Issue #12"/, /e6 textbox "Access token: main"/]) assert.match(text, line);
+	assert.ok(!text.includes("s3cret-value"), "a private field that is quoted stays private");
+});
+
 test("upload eligibility: workspace only, no secrets, no DSH home, size cap, symlink escape", async () => {
 	const root = tmp();
 	try {
@@ -215,32 +241,6 @@ test("upload eligibility: workspace only, no secrets, no DSH home, size cap, sym
 		await assert.rejects(resolveUpload(join(home, "x"), { ...opts, roots: [home] }), /DSH home/);
 		const extra = await resolveUpload(join(outside, "private.txt"), { ...opts, roots: [outside] });
 		assert.equal(extra.name, "private.txt", "configured upload roots are allowed");
-	} finally { rmSync(root, { recursive: true, force: true }); }
-});
-
-test("workflow store: atomic 0600 files, owner isolation, restart turns in-flight attempts uncertain", async () => {
-	const root = tmp();
-	try {
-		const store = new WorkflowStore(join(root, "wf"));
-		const wf = store.create({ name: "Synthetic application", owner: "s1", profile: "default" });
-		store.checkpoint(wf, { step: "Contact details", url: "https://jobs.test/a?token=QWERTYUIOPASDFGHJKLZXCVB12", questions: ["Salary expectation?"] });
-		const attempt = store.beginAttempt(wf, { kind: "consequential", fingerprint: "f", profile: "default" });
-		assert.ok(attempt);
-		assert.equal(store.beginAttempt(wf, { kind: "consequential" }), null, "concurrent attempt refused");
-		await store.flush();
-		const file = join(root, "wf", wf.id + ".json");
-		const { statSync } = await import("node:fs");
-		assert.equal(statSync(file).mode & 0o777, 0o600);
-		assert.ok(!readFileSync(file, "utf8").includes("QWERTYUIOP"), "checkpoint URL sanitized");
-		assert.equal(store.get(wf.id, "s2"), null, "other sessions cannot read it");
-		const reopened = new WorkflowStore(join(root, "wf"));
-		const again = reopened.get(wf.id, "s1");
-		assert.equal(again.attempts[0].state, "uncertain");
-		assert.equal(again.questions[0].status, "open");
-		assert.ok(reopened.blockingAttempt(again), "uncertain attempt blocks resubmission");
-		reopened.settleAttempt(again, again.attempts[0], { outcome: "not_submitted", state: "resolved" });
-		assert.equal(reopened.blockingAttempt(again), null);
-		await reopened.flush();
 	} finally { rmSync(root, { recursive: true, force: true }); }
 });
 

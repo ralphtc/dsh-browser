@@ -112,3 +112,13 @@ to `node_modules/.pnpm/lock.yaml` and `node_modules__.modules.yaml` to
 in the stopped profile and verify the restored version before restarting. The installer snapshot excludes
 browser data, preferences and other plugins. Keep it private and remove
 obsolete copies after validation.
+
+## Tested combinations
+
+| DSH Web | Plugin | Local or CI verification on Linux x64 with Node.js 24.24.0 |
+| --- | --- | --- |
+| 0.4.0-rc.1 | 0.64.0-rc.1 | Local native UI, mobile scrolling, in-tab sign-in, reconnect, approvals and package rollback |
+| 0.4.0-rc.1 | 0.63.0-rc.5 | Local native UI, desktop and phone layouts, reconnect and approvals |
+| 0.3.0-rc.4 | 0.63.0-rc.5 | Local package, native UI, upgrade and rollback on Ubuntu 26.04 |
+| 0.3.0-rc.4 | 0.63.0-rc.4 | Fresh install, startup, status API and native UI |
+| 0.3.0-rc.3 and 0.2.3-alpha.3 | 0.63.0-rc.4 | Fresh install, startup and status API only |

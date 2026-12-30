@@ -1,5 +1,72 @@
 # Release notes
 
+## Unreleased
+
+- With a profile per workspace, browser sign-ins follow the original project
+  when a chat moves into its own directory or a worktree. File uploads still
+  use the validated working directory.
+
+- Pulling down in an inbox or another list inside a page scrolls the list. The
+  page reloads only when nothing under your finger can scroll up, and not on
+  pages that use that movement themselves, such as maps.
+- Lists inside a page scroll smoothly on slow connections instead of in jumps.
+- Sites that scroll a part of the page instead of the page itself, as many feeds,
+  chats, inboxes and dashboards do, now follow your finger at once like any other
+  page. What is around that part stays where it is. Lists that snap from one item
+  to the next still move with the live picture.
+- Code boxes and rows inside a page no longer spill over what is below them while
+  you scroll.
+- Photos and thumbnails appear sooner while you scroll. A flick takes the page
+  ahead of your screen, so the page loads what is there while your screen still
+  glides, and what lies beyond the screen is refreshed more often.
+- Several quick swipes in a row leave less empty space on connections with a long
+  delay, above all in feeds that draw their posts only as you get to them.
+- Scrolling on pages with many moving pieces, such as video sites and social
+  feeds, no longer leaves white areas or square holes in photos and videos, and
+  no longer shows a dark strip as if you had scrolled past the page.
+- While you scroll, videos show their picture instead of a black or white box,
+  and floating buttons and bars leave no blocks or copies of themselves behind.
+- Frosted glass bars and headers look the same while you scroll as when the page
+  stands still, and content that fades out at an edge no longer turns black.
+- Scrolling with a finger no longer highlights what is under it or starts video
+  previews there, which also saves data.
+- Headers that a page slides away or takes along while you scroll no longer stay
+  on the screen.
+- Resizing your window no longer makes an agent miss. A page keeps its size while
+  the agent may still click on its latest screenshot, says so if your window has
+  another shape, and takes that shape just before the next screenshot.
+- A click on a screenshot goes to the tab the screenshot is of, also when another
+  tab has become current, and to the latest screenshot when the agent names none.
+- Previews no longer add a card to the chat, since the side panel opens them itself.
+  Cards remain for what needs you: help requests and approvals.
+- On Linux the graphics card now draws previews too, like your other tabs. 3D
+  pages, games and animations run smoother in them and hardly use the processor.
+  Without a usable card they are drawn in software as before.
+- The agent now sees buttons, links, headings and fields whose words contain a colon
+  and a space, a `#` after a space, or curly braces, such as "Re: hello" or
+  "Issue #12". They were missing from what it read before.
+- The agent can press keys on a page where no field is selected, or where a button
+  was clicked last. Games and sites with their own keyboard shortcuts now react.
+- A page that stopped changing while its picture was on the way could stay
+  without its last change, such as a photo that had just loaded, for about a
+  second. It now follows at once.
+- On a computer away from home, scrolling shows the page itself beyond the
+  screen, as on a phone, instead of an empty area.
+- Opening another page in a tab no longer restarts its live picture.
+- Messages in the remote browser are shorter and plainer.
+- Agents have two tools fewer to read about, which leaves more room for the
+  task. `browser_qa` (page tests with traces, baselines and picture comparisons)
+  and `browser_workflow` (saved checkpoints) are gone, with their settings. Saved
+  values of those settings are ignored.
+- `browser_preview` takes a `size`, such as `390x844`, to check phone and desktop
+  layouts. On its own it resizes the open preview without loading it again. The
+  automatic preview checks remain and also run after a resize.
+- Sending the same form with the same content twice is still refused for 15
+  minutes. `browser_upload` still refuses a changed file with `expected_sha256`.
+- Checkpoint files of earlier versions stay in `browser-automation/workflows`
+  until you delete them. Pictures of earlier page tests expire with **Keep
+  submission evidence**.
+
 ## 0.64.0-rc.1
 
 Sign in directly in the tab the agent is using, scroll more smoothly over slow connections and control picture quality from one menu.

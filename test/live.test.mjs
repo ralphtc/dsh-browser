@@ -3,9 +3,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
+import { createServer } from "node:http";
 import { setTimeout as delay } from "node:timers/promises";
+import jpeg from "jpeg-js";
 import { LiveStreams, encodeMessage, decodeMessages, WINDOW, QUALITY_STEPS, STREAM_TYPE } from "../lib/stream.js";
-import { setup } from "./harness.mjs";
+import { setup, refOf, obsId } from "./harness.mjs";
 
 // ---- the stream on its own ----
 
@@ -105,7 +107,43 @@ test("a connection still sending holds the next picture back, and long holds low
 	assert.equal(ctl.starts.at(-1), QUALITY_STEPS[0], "keeping up brings quality back, a step every few seconds");
 });
 
-test("a phone also gets the page around its picture: nearest first, two at a time, after the picture; others get none of it", async () => {
+test("a far page that keeps up gets more pictures at a time; one whose confirmations come late gets as few as before", async () => {
+	const c = clock(), live = new LiveStreams({ now: c.now, timers: c.timers }), ctl = control(), res = new FakeRes();
+	const id = await live.open({ tabId: "t1", profile: "p", navSeq: 3 }, res, ctl);
+	const sent = () => res.messages().filter((m) => m.header.type === "frame").map((m) => m.header.seq);
+	let seq = 0; const under = [];
+	/** Pictures come as fast as they are taken, and are confirmed some time after they were sent. */
+	const run = (ms, late) => { for (const end = c.now() + ms; c.now() < end;) { live.onFrame(frame(++seq)); for (const s of sent()) if (!under.some((u) => u.s === s)) under.push({ s, at: c.now() }); for (const u of under) if (!u.done && c.now() - u.at >= late) { u.done = true; live.ack(id, u.s); } c.advance(20); } return under.filter((u) => !u.done).length; };
+	assert.ok(run(400, 300) <= WINDOW + 1, "a few to begin with");
+	const many = run(6000, 300);
+	assert.ok(many >= 8 && many <= 12, "about as many as fit into the way there and back: " + many);
+	run(4000, 700);
+	assert.ok(run(1000, 700) <= WINDOW + 1, "they were waiting for each other");
+	res.end();
+});
+
+test("as many pieces of the page are on their way as arrive about as soon as a picture; on a line that is full one, so pictures need not wait", async () => {
+	const c = clock(), live = new LiveStreams({ now: c.now, timers: c.timers }), ctl = control(), res = new FakeRes(), tiles = () => res.messages().filter((m) => m.header.type === "tile").map((m) => m.header.tile);
+	ctl.around = async () => {};
+	const id = await live.open({ tabId: "t1", profile: "p", navSeq: 3 }, res, ctl, { around: true });
+	live.onFrame({ ...frame(1), scroll: { x: 0, y: 0 } }); c.advance(300); live.ack(id, 1);
+	for (let i = 0; i < 60; i++) live.onTile({ tabId: "t1", navSeq: 3, y: i * 64, width: 390, height: 64, image: Buffer.from([i]) });
+	const done = new Set(), under = () => tiles().filter((s) => !done.has(s));
+	/** All that are under way arrive, this long after they were sent. */
+	const arrive = (ms) => { const now = under(); c.advance(ms); for (const s of now) { done.add(s); live.ackTile(id, s); } };
+	assert.equal(under().length, 2, "two to begin with");
+	arrive(330); arrive(330);
+	assert.equal(under().length, 4, "they come as soon as a picture does: more at once");
+	arrive(330);
+	assert.equal(under().length, 4, "but no more than four");
+	for (let i = 0; i < 4; i++) arrive(900);
+	assert.equal(under().length, 1, "they wait for each other: one at a time");
+	arrive(330); arrive(330);
+	assert.ok(under().length >= 2, "there is room again");
+	res.end();
+});
+
+test("a phone also gets the page around its picture: nearest first, two to begin with, after the picture; others get none of it", async () => {
 	const c = clock(), live = new LiveStreams({ now: c.now, timers: c.timers }), ctl = control(), tab = { tabId: "t1", profile: "p", navSeq: 3 };
 	const around = []; ctl.around = async (on) => { around.push(on); };
 	const desk = new FakeRes(), lite = new FakeRes(), res = new FakeRes(), of = (r, type) => r.messages().filter((m) => m.header.type === type).map((m) => m.header);
@@ -119,7 +157,7 @@ test("a phone also gets the page around its picture: nearest first, two at a tim
 	for (const y of [0, 512, 1024, 1536, 2048]) tile(y);
 	assert.deepEqual(of(res, "tile").map((t) => t.y), [0, 512], "two on their way");
 	live.ackTile(id, of(res, "tile")[0].tile);
-	assert.deepEqual(of(res, "tile").map((t) => t.y), [0, 512, 1024], "then the one nearest to the screen");
+	assert.deepEqual(of(res, "tile").map((t) => t.y), [0, 512, 1024, 1536], "then those nearest to the screen, one more at once as it came right away");
 	live.ackTile(id, of(res, "tile")[1].tile); live.ackTile(id, of(res, "tile")[2].tile);
 	assert.deepEqual(of(res, "tile").map((t) => t.y), [0, 512, 1024, 1536, 2048]);
 	c.advance(7000); tile(1024);
@@ -270,6 +308,28 @@ test("live pictures: Chrome pushes JPEG frames through the service as the page d
 		assert.deepEqual(seqs.filter((x) => x > 0), [...seqs.filter((x) => x > 0)].sort((a, b) => a - b), "in order");
 		res.end();
 	} finally { await h.teardown(); }
+});
+
+test("a page that goes still while its pictures wait for a slow connection shows as it is once they are through", { timeout: 40000 }, async () => {
+	const h = await setup(), site = createServer((_, res) => { res.setHeader("content-type", "text/html"); res.end(`<!doctype html><body style="margin:0;height:600px;background:#fff"><script>
+		onclick = () => { let n = 0; const timer = setInterval(() => { document.body.style.background = ++n < 12 ? "rgb(" + (250 - n * 15) + ",0,0)" : "#0000c8"; if (n >= 12) clearInterval(timer); }, 45); };</script>`); }).listen(0, "127.0.0.1");
+	try {
+		await new Promise((r) => site.once("listening", r));
+		const { tabId } = await h.service.humanNewTab("default", "http://127.0.0.1:" + site.address().port + "/", "person"), res = new FakeRes(), tab = h.service.tabs.get(tabId);
+		await delay(800);
+		await h.service.humanStream("default", tabId, { viewer: "v1" }, res);
+		const id = res.messages()[0].header.stream, confirm = () => { for (const f of res.frames()) h.service.humanStreamAck(id, f.header.seq); };
+		await delay(500); confirm(); await delay(300); confirm();
+		for (let round = 0; round < 5; round++) {
+			await h.service.humanInput("default", tabId, { type: "click", x: 0.5, y: 0.5, navSeq: tab.navSeq });
+			await delay(900); // nothing is confirmed meanwhile
+			const through = setInterval(confirm, 20);
+			await delay(600); clearInterval(through);
+			const { data } = jpeg.decode(res.frames().at(-1).image, { maxMemoryUsageInMB: 64 });
+			assert.ok(data[0] < 60 && data[2] > 150, "the last picture is the page as it is: " + [...data.subarray(0, 3)]);
+		}
+		res.end();
+	} finally { site.closeAllConnections(); site.close(); await h.teardown(); }
 });
 
 /** A JPEG's own size. */
@@ -480,4 +540,86 @@ test("a lone capped viewer paces Chrome and a navigation drops queued old images
 	live.onFrame({ ...frame(4), navSeq: 4 });
 	assert.equal(res.frames().at(-1).header.seq, 4);
 	res.end();
+});
+
+test("a page keeps the size of the screenshot an agent may still click on, and takes the panel's shape before the next one", { timeout: 60000 }, async () => {
+	const h = await setup({ screenshotMaxAgeSeconds: 5 });
+	const s = h.service, c = h.caller("agent", { vision: true });
+	const site = createServer((_q, a) => a.setHeader("content-type", "text/html").end(`<!doctype html><title>x</title><style>body{margin:0;height:100vh}button{position:fixed;left:20px;width:100px;height:40px}</style>
+		<p id=out>-</p><button id=low style="bottom:10px">Low</button><button id=above style="bottom:60px">Above</button>
+		<script>let r=0;const hits=[],say=()=>out.textContent="sizes "+r+" hits "+hits.join(",")+" end";addEventListener("resize",()=>{r++;say()});for(const b of document.querySelectorAll("button"))b.onclick=()=>{hits.push(b.id);say()}</script>`));
+	await new Promise((r) => site.listen(0, "127.0.0.1", r));
+	let busy = true; const sizes = [];
+	try {
+		s.agentBusy = () => busy;
+		await s.openTab(c, { url: `http://127.0.0.1:${site.address().port}/` });
+		const tab = s.ownTab(c), own = (await s.humanFrame(tab.profile, tab.tabId)).viewport;
+		const panel = (width, height) => s.humanResize(tab.profile, tab.tabId, { viewer: "v", width, height, zoom: 1, auto: true, fill: true, claim: true });
+		const settle = async () => { while (tab.viewJob) await delay(20); return (await s.humanFrame(tab.profile, tab.tabId)).viewport; };
+		const shaped = (width, height) => ({ width: own.width, height: Math.round(own.width * height / width) });
+		const look = async () => { const id = /shot_[0-9a-f]+/.exec((await s.screenshot(c, {})).text)[0]; return s.screenshots.get(id); };
+		const low = (shot) => ({ screenshot: shot.id, x: 60 * shot.scale, y: (shot.viewport.height - 30) * shot.scale });
+		const hits = async () => /hits (\S*) end/.exec(await s.observe(c, { mode: "text" }))[1];
+		assert.equal((await panel(900, 700)).mode, "agent");
+		assert.deepEqual(await settle(), shaped(900, 700), "no screenshot yet: the height follows the panel");
+
+		const shot = await look();
+		assert.deepEqual(shot.viewport, shaped(900, 700));
+		for (const [w, hh] of [[600, 700], [1000, 500], [700, 700]]) { assert.equal((await panel(w, hh)).mode, "frozen"); sizes.push((await settle()).height); }
+		assert.deepEqual(new Set(sizes), new Set([shot.viewport.height]), "the panel's changes wait");
+		assert.match(await s.pointer(c, low(shot)), /^Clicked at 60,/);
+		await s.act(c, { action: "click", ref: refOf(await s.observe(c, {}), "button", "Above") });
+		assert.match(await s.pointer(c, low(shot)), /^Clicked at 60,/, "still good after other steps on the page");
+		assert.equal(await hits(), "low,above,low");
+
+		// the next picture shows the page in the panel's shape of now
+		const next = await look();
+		assert.deepEqual(next.viewport, shaped(700, 700));
+		await assert.rejects(s.pointer(c, low(shot)), /viewport size changed/, "the older picture no longer fits");
+		// a size asked for while the picture is being taken waits as well
+		const [during] = await Promise.all([look(), delay(5).then(() => panel(1200, 500))]);
+		assert.deepEqual(await settle(), during.viewport);
+		await s.pointer(c, low(during));
+		assert.equal(await hits(), "low,above,low,low");
+		// closing the panel changes nothing either
+		tab.view = null; s.applyView(tab);
+		assert.deepEqual(await settle(), during.viewport);
+		await panel(800, 700);
+
+		busy = false; assert.equal((await panel(800, 700)).mode, "fit");
+		assert.deepEqual(await settle(), { width: 800, height: 700 }, "the agent is done: the page fills the panel at once");
+		busy = true;
+		await look(); assert.equal((await panel(500, 700)).mode, "frozen");
+		s.noteHumanActivity(tab); assert.equal((await panel(500, 700)).mode, "agent", "the person used the page: that picture is void");
+		await look(); assert.equal((await panel(600, 700)).mode, "frozen");
+		await s.navigate(c, { direction: "reload" }); assert.equal((await panel(600, 700)).mode, "agent", "a new page");
+		await look(); assert.equal((await panel(900, 700)).mode, "frozen");
+		await delay(5100); assert.equal((await panel(900, 700)).mode, "agent", "too old to click on");
+		assert.deepEqual(await settle(), shaped(900, 700));
+	} finally { site.close(); await h.teardown(); }
+});
+
+test("a click by position finds its tab by the screenshot, and takes the latest one when the agent names none", { timeout: 60000 }, async () => {
+	const h = await setup();
+	const s = h.service, c = h.caller("agent", { vision: true }), other = h.caller("someone else", { vision: true });
+	const site = createServer((_q, a) => a.setHeader("content-type", "text/html").end('<!doctype html><title>x</title><body style="margin:0"><button style="position:fixed;left:0;top:0;width:200px;height:80px" onclick="this.textContent=\'pressed\'">Press</button>'));
+	await new Promise((r) => site.listen(0, "127.0.0.1", r));
+	const url = `http://127.0.0.1:${site.address().port}/`, idOf = (r) => /shot_[0-9a-f]+/.exec(r.text)[0];
+	try {
+		await s.openTab(c, { url }); const first = s.ownTab(c), shot = idOf(await s.screenshot(c, {}));
+		await s.openTab(c, { url: url + "second" }); const second = s.ownTab(c);
+		assert.notEqual(first, second);
+		assert.match(await s.pointer(c, { screenshot: shot, x: 50, y: 30 }), /^Clicked at 50,30 \(button "Press"/);
+		assert.match(await s.observe(c, { tab: first.tabId }), /"pressed"/);
+		assert.doesNotMatch(await s.observe(c, { tab: second.tabId }), /"pressed"/);
+		await assert.rejects(s.pointer(c, { tab: second.tabId, screenshot: shot, x: 50, y: 30 }), new RegExp(`${shot} is of tab ${first.tabId}, not ${second.tabId}`));
+		for (const none of ["true", null, "latest"]) await assert.rejects(s.pointer(c, { tab: second.tabId, screenshot: none, x: 50, y: 30 }), /Unknown screenshot/, "none taken of that tab");
+		await s.screenshot(c, { tab: second.tabId, attach: false });
+		await assert.rejects(s.pointer(c, { tab: second.tabId, screenshot: "true", x: 50, y: 30 }), /Unknown screenshot/, "one the agent never saw");
+		const seen = idOf(await s.screenshot(c, { tab: second.tabId }));
+		await assert.rejects(s.pointer(c, { tab: second.tabId, screenshot: "shot_000000000000", x: 50, y: 30 }), /Unknown screenshot/, "a wrong id is not guessed at");
+		assert.match(await s.pointer(c, { tab: second.tabId, screenshot: "true", x: 50, y: 30 }), new RegExp(`^Clicked at 50,30 .*Used your latest screenshot, ${seen}`));
+		assert.match(await s.observe(c, { tab: second.tabId }), /"pressed"/);
+		await s.openTab(other, { url }); await assert.rejects(s.pointer(other, { screenshot: seen, x: 50, y: 30 }), /Unknown screenshot/, "another conversation's");
+	} finally { site.close(); await h.teardown(); }
 });

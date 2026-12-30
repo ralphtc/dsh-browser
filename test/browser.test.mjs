@@ -134,22 +134,20 @@ test("a reload fences input and invalidates the previous picture even at the sam
 test("multi-step application: validation, custom dropdown, upload with identity, approval, evidence, duplicate prevention", async () => {
 	const asked = h.approvals.length;
 	const A = h.caller("session-A");
-	const resume = h.file("jane-synthetic-resume.txt", "Jane Synthetic — synthetic test resume\n");
-	const wfText = await h.service.workflow(A, { action: "start", name: "Mock Jobs test application" });
-	const wf = /workflow (wf_[0-9a-f]+)/.exec(wfText)[1];
-	assert.match(await h.service.workflow(A, { action: "add_document", id: wf, label: "resume", path: "jane-synthetic-resume.txt" }), new RegExp(sha("Jane Synthetic — synthetic test resume\n")));
+	const original = "Jane Synthetic — synthetic test resume\n";
+	const resume = h.file("jane-synthetic-resume.txt", original);
 	await h.service.openTab(A, { url: h.site.base + "/apply/step1" });
 	let o = await h.service.observe(A, {});
 	// Validation failure first: invalid email.
 	await h.service.act(A, { observation: obsId(o), action: "fill_form", fields: [{ ref: refOf(o, "textbox", "Full name"), value: "Jane Synthetic" }, { ref: refOf(o, "textbox", "Email"), value: "jane-at-example" }] });
-	const step = await h.service.act(A, { observation: obsId(o), action: "click", ref: refOf(o, "button", "Next"), workflow: wf });
+	const step = await h.service.act(A, { observation: obsId(o), action: "click", ref: refOf(o, "button", "Next") });
 	assert.match(step, /marks \d+ field\(s\) as invalid — it was NOT accepted/);
 	assert.match(step, /Enter a valid email/);
 	assert.equal(h.approvals.length, asked + 1, "a form step asks by default");
 	o = await h.service.observe(A, {});
 	assert.match(o, /Email" = "jane-at-example" \[required, INVALID\]/);
 	await h.service.act(A, { observation: obsId(o), action: "fill", ref: refOf(o, "textbox", "Email"), value: "jane@example.test" });
-	const step2 = await h.service.act(A, { observation: obsId(o), action: "click", ref: refOf(o, "button", "Next"), workflow: wf });
+	const step2 = await h.service.act(A, { observation: obsId(o), action: "click", ref: refOf(o, "button", "Next") });
 	assert.equal(h.approvals.length, asked + 2, "a second step needs its own approval");
 	assert.match(step2, /Step 2/);
 	assert.match(step2, /token=\[redacted\]/, "token-bearing redirect URL is redacted");
@@ -171,10 +169,11 @@ test("multi-step application: validation, custom dropdown, upload with identity,
 	o = await h.service.observe(A, {});
 	// A changed original document is refused.
 	writeFileSync(resume, "tampered\n");
-	assert.equal(await code(h.service.upload(A, { observation: obsId(o), ref: refOf(o, "button", "Resume"), document: "resume", workflow: wf })), "DOCUMENT_CHANGED");
-	writeFileSync(resume, "Jane Synthetic — synthetic test resume\n");
+	const file = { path: "jane-synthetic-resume.txt", expected_sha256: sha(original) };
+	assert.equal(await code(h.service.upload(A, { observation: obsId(o), ref: refOf(o, "button", "Resume"), ...file })), "DOCUMENT_CHANGED");
+	writeFileSync(resume, original);
 	const before = h.approvals.length;
-	const up = await h.service.upload(A, { observation: obsId(o), ref: refOf(o, "button", "Resume"), document: "resume", workflow: wf });
+	const up = await h.service.upload(A, { observation: obsId(o), ref: refOf(o, "button", "Resume"), ...file });
 	assert.match(up, /Verified: the page's file field "resume" now holds jane-synthetic-resume.txt/);
 	assert.equal(h.approvals.length, before + 1, "file disclosure asked");
 	assert.match(h.approvals.at(-1).display, /Workspace access does not authorize/);
@@ -182,23 +181,26 @@ test("multi-step application: validation, custom dropdown, upload with identity,
 	o = await h.service.observe(A, {});
 	assert.match(o, /files: jane-synthetic-resume.txt/);
 	// Final submission: approval shows destination and content.
-	const submit = await h.service.act(A, { observation: obsId(o), action: "click", ref: refOf(o, "button", "Submit application"), workflow: wf });
+	const submit = await h.service.act(A, { observation: obsId(o), action: "click", ref: refOf(o, "button", "Submit application") });
 	const ask = h.approvals.at(-1);
 	assert.match(ask.display, /Sends to: POST 127\.0\.0\.1:\d+\/apply\/submit/);
 	assert.match(ask.display, /Resume: jane-synthetic-resume.txt/);
 	assert.match(submit, /confirmation-like text/);
 	assert.match(submit, /Evidence saved: .*\.jpg/);
 	assert.equal(h.site.state.submissions.length, 1);
-	assert.equal(h.site.state.submissions[0].resume.sha256, sha("Jane Synthetic — synthetic test resume\n"), "site received the exact original bytes");
-	// Duplicate prevention.
+	assert.equal(h.site.state.submissions[0].resume.sha256, sha(original), "site received the exact original bytes");
+	// Duplicate prevention: the same application filled in once more.
 	await h.service.navigate(A, { direction: "back" });
+	await h.service.navigate(A, { direction: "reload" });
 	o = await h.service.observe(A, {});
-	assert.equal(await code(h.service.act(A, { observation: obsId(o), action: "click", ref: refOf(o, "button", "Submit application"), workflow: wf })), "POSSIBLE_DUPLICATE");
+	await h.service.act(A, { observation: obsId(o), action: "select", ref: refOf(o, "combobox", "Country"), values: ["Philippines"] });
+	o = await h.service.observe(A, {});
+	await h.service.act(A, { observation: obsId(o), action: "select", ref: refOf(o, "combobox", "Years"), values: ["3-5"] });
+	await h.service.act(A, { observation: obsId(o), action: "check", ref: refOf(o, "checkbox", "relocate") });
+	await h.service.upload(A, { observation: obsId(o), ref: refOf(o, "button", "Resume"), ...file });
+	o = await h.service.observe(A, {});
+	assert.equal(await code(h.service.act(A, { observation: obsId(o), action: "click", ref: refOf(o, "button", "Submit application") })), "POSSIBLE_DUPLICATE");
 	assert.equal(h.site.state.submissions.length, 1, "no duplicate submission");
-	await h.service.workflow(A, { action: "record_outcome", id: wf, outcome: "confirmed_submitted" });
-	const got = await h.service.workflow(A, { action: "get", id: wf });
-	assert.match(got, /Attempt a\d+ \(submit\).*outcome confirmed_submitted/);
-	assert.match(got, /Documents: "resume" jane-synthetic-resume.txt/);
 });
 
 test("incorrect parser suggestions are visible as field values and can be corrected", async () => {
@@ -258,9 +260,6 @@ test("session isolation, stale references and serialized mutations", async () =>
 	const o3 = await h.service.observe(A, {});
 	const results = await Promise.all([h.service.observe(A, {}), h.service.observe(A, { mode: "text" }), h.service.act(A, { observation: obsId(o3), action: "scroll", direction: "down" })]);
 	assert.equal(results.length, 3);
-	// Workflow ids are private too.
-	const wf = /workflow (wf_[0-9a-f]+)/.exec(await h.service.workflow(A, { action: "start", name: "iso" }))[1];
-	assert.equal(await code(h.service.workflow(B, { action: "get", id: wf })), "UNKNOWN_WORKFLOW");
 });
 
 test("profile-wide actions respect other sessions' ownership", async () => {
@@ -608,11 +607,10 @@ test("browser backend failure: outcome uncertain, no automatic retry, restart re
 	await new Promise((r) => setTimeout(r, 800));
 	await h.service.humanControl("crashy", tab.tabId, false);
 	// The backend dies while the submission is being dispatched.
-	const wf = /workflow (wf_[0-9a-f]+)/.exec(await h.service.workflow(A, { action: "start", name: "crash test" }))[1];
 	await h.service.navigate(A, { url: h.site.base + "/busy?ms=6000" });
 	o = await h.service.observe(A, {});
 	const count = h.site.state.submissions.length;
-	const pending = h.service.act(A, { observation: obsId(o), action: "click", ref: refOf(o, "button", "Send payment"), workflow: wf }).catch((e) => e);
+	const pending = h.service.act(A, { observation: obsId(o), action: "click", ref: refOf(o, "button", "Send payment") }).catch((e) => e);
 	setTimeout(() => backend.child?.kill("SIGKILL"), 1500);
 	const err = await pending;
 	assert.equal(err.code, "OUTCOME_UNCERTAIN", String(err));
@@ -620,33 +618,26 @@ test("browser backend failure: outcome uncertain, no automatic retry, restart re
 	assert.ok(h.site.state.submissions.length <= count + 1);
 	await new Promise((r) => setTimeout(r, 300));
 	assert.equal(await code(h.service.observe(A, {})), "BACKEND_DISCONNECTED");
-	const status = await h.service.workflow(A, { action: "get", id: wf });
-	assert.match(status, /state uncertain/);
 	o = await h.service.openTab(A, { profile: "crashy", url: h.site.base + "/busy?ms=1" });
 	o = await h.service.observe(A, {});
-	assert.equal(await code(h.service.act(A, { observation: obsId(o), action: "click", ref: refOf(o, "button", "Send payment"), workflow: wf })), "POSSIBLE_DUPLICATE", "no resubmission before inspection");
+	assert.equal(await code(h.service.act(A, { observation: obsId(o), action: "click", ref: refOf(o, "button", "Send payment") })), "POSSIBLE_DUPLICATE", "no resubmission before inspection");
 	await h.service.navigate(A, { url: h.site.base + "/account" });
 	assert.match(await h.service.observe(A, { mode: "text" }), /Signed in as synthetic/, "login cookies persisted in the profile across the restart");
 });
 
 test("submission timeout: outcome uncertain even though the site later accepted it; inspect before any retry", async () => {
 	const A = h.caller("timeout-A");
-	const wf = /workflow (wf_[0-9a-f]+)/.exec(await h.service.workflow(A, { action: "start", name: "timeout test" }))[1];
 	await h.service.openTab(A, { url: h.site.base + "/busy?ms=8000" });
 	let o = await h.service.observe(A, {});
 	const before = h.site.state.submissions.filter((x) => x.busy).length;
-	const err = await h.service.act(A, { observation: obsId(o), action: "click", ref: refOf(o, "button", "Send payment"), workflow: wf }).catch((e) => e);
+	const err = await h.service.act(A, { observation: obsId(o), action: "click", ref: refOf(o, "button", "Send payment") }).catch((e) => e);
 	assert.equal(err.code, "OUTCOME_UNCERTAIN", String(err));
 	await h.service.wait(A, { for: "text", value: "Payment received", timeout_s: 15 });
 	assert.equal(h.site.state.submissions.filter((x) => x.busy).length, before + 1, "the site did receive it after the timeout");
-	assert.match(await h.service.workflow(A, { action: "get", id: wf }), /state uncertain/);
 	await h.service.navigate(A, { url: h.site.base + "/busy?ms=1" });
 	o = await h.service.observe(A, {});
-	assert.equal(await code(h.service.act(A, { observation: obsId(o), action: "click", ref: refOf(o, "button", "Send payment"), workflow: wf })), "POSSIBLE_DUPLICATE");
+	assert.equal(await code(h.service.act(A, { observation: obsId(o), action: "click", ref: refOf(o, "button", "Send payment") })), "POSSIBLE_DUPLICATE");
 	assert.equal(h.site.state.submissions.filter((x) => x.busy).length, before + 1, "never auto-repeated");
-	await h.service.navigate(A, { direction: "back" });
-	await h.service.workflow(A, { action: "record_outcome", id: wf, outcome: "confirmed_submitted", note: "Confirmation page seen" });
-	assert.match(await h.service.workflow(A, { action: "get", id: wf }), /outcome confirmed_submitted/);
 });
 
 test("same-site sign-in requires approval and hides password values", async () => {
@@ -885,6 +876,24 @@ test("less friction: cookie banners, search buttons, unlabelled buttons and the 
 	h.setAnswer("rejected");
 	assert.equal(await code(h.service.act(A, { action: "press", key: "Enter" })), "APPROVAL_REJECTED");
 	assert.equal(h.approvals.length, asked + 1);
+});
+
+test("a key press without a field goes to the page, as games and sites with shortcuts expect", async () => {
+	const A = h.caller("keys-A");
+	const asked = h.approvals.length;
+	await h.service.openTab(A, { url: h.site.base + "/keys" });
+	assert.match(await h.service.act(A, { action: "press", key: "w" }), /Pressed w on the page/);
+	for (const key of ["Space", "Enter", "F3", "2"]) await h.service.act(A, { action: "press", key });
+	assert.match(await h.service.observe(A, { mode: "text" }), /Keys: \[w\]\[Space\]\[Enter\]\[F3\]\[2\]/);
+	// A game's button keeps keyboard focus after a click; the keys still have to arrive.
+	const o = await h.service.observe(A, {});
+	await h.service.act(A, { observation: obsId(o), action: "click", ref: refOf(o, "button", "Start") });
+	assert.match(await h.service.act(A, { action: "press", key: "r" }), /Pressed r on the focused button "Start"/);
+	assert.match(await h.service.observe(A, { mode: "text" }), /started[\s\S]*\[2\]\[r\]/);
+	assert.equal(h.approvals.length, asked, "nothing to approve");
+	// Text still needs a field.
+	await h.service.navigate(A, { url: h.site.base + "/keys" });
+	assert.equal(await code(h.service.act(A, { action: "type", value: "hello" })), "BAD_ARGS");
 });
 
 test("form step auto-approval requires opt-in and can be revoked", async (t) => {

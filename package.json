@@ -1,7 +1,7 @@
 {
   "name": "dsh-browser",
   "version": "0.64.0-rc.1",
-  "description": "A dedicated browser for DeepSeek Harness with live tab takeover, approval controls and local web QA.",
+  "description": "A dedicated browser for DeepSeek Harness with live tab takeover, approval controls and local web previews.",
   "type": "module",
   "main": "lib/index.js",
   "exports": {
@@ -37,7 +37,6 @@
     "browser:check": "node tools/check-browser.mjs",
     "browser:verify": "node tools/check-browser.mjs --verify",
     "package:verify": "node tools/package-release.mjs",
-    "test:evaluations": "node --test test/evaluations.test.mjs",
     "test": "node --test --test-concurrency=1 test/*.test.mjs && DSH_BROWSER_TEST_DISPLAY=offscreen node --test test/window.test.mjs",
     "test:package": "node --test test/install-package.test.mjs",
     "test:native": "node test/native/run-native.mjs",

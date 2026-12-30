@@ -271,7 +271,7 @@ test("back and forward are offered only where the tab has somewhere to go; a tap
 	} finally { await h.teardown(); }
 });
 
-test("a closed page can be reopened; files dragged from the person's device are dropped on the page; a scroll answers whether the page is at its top", { timeout: 60000 }, async () => {
+test("a closed page can be reopened; files dragged from the person's device are dropped on the page; a scroll answers whether there was anything to scroll up", { timeout: 60000 }, async () => {
 	const h = await setup();
 	try {
 		const t = await personTab(h, "/menu");
@@ -295,7 +295,8 @@ test("a closed page can be reopened; files dragged from the person's device are 
 		const long = await personTab(h, "/longpage?n=20");
 		await until(() => viewerTab(h, long.tabId)?.title === "Long");
 		const wheel = (dy) => long.input({ type: "wheel", deltaY: dy, x: 0.5, y: 0.5 });
-		assert.equal((await wheel(-100)).top, true, "at the top");
-		assert.equal((await wheel(600)).top, false, "scrolled down");
+		assert.equal((await wheel(-100)).above, false, "at the top");
+		await wheel(600);
+		assert.equal((await wheel(-100)).above, true, "scrolled down");
 	} finally { await h.teardown(); }
 });
