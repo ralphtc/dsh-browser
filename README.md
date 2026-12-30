@@ -5,7 +5,7 @@
 Watch an agent work in Chrome from **DeepSeek Harness**. Follow its tabs, take
 over when you need to sign in, and review sensitive actions before they run.
 Test a local web app in a separate browser profile with no access to your
-signed-in tabs.
+signed-in tabs. Resize the preview to check a phone or desktop layout without reloading it.
 
 **DSH Web** · **Linux x64** · **MIT** · **Release candidate**
 
@@ -86,30 +86,11 @@ Chrome version, codec and other viewers sharing a tab can change the savings.
 
 </details>
 
-## Changes since the last download
-
-The source branch adds smoother remote scrolling in feeds and nested lists.
-Resize a live preview without reloading it, or switch tabs while an agent uses
-a screenshot. Clicks stay tied to the pictured tab and viewport. With a profile
-per workspace, a project keeps its browser sign-ins when a chat moves folders.
-
-**Upgrading from 0.64.0-rc.1** — Use `browser_preview` with `size` for layout checks.
-The dedicated `browser_qa` and `browser_workflow` tools have been removed.
-[See what happens to existing checkpoints and settings](CHANGELOG.md#unreleased).
-
 ## Quick start
 
 Use DSH Web on Linux x64 with a Node.js version supported by your DSH
 installation. The plugin itself requires Node.js 22.13 or newer. The host
 supplies the DSH APIs. Chrome requires its usual system libraries.
-
-| DSH Web | Plugin | Local or CI verification on Linux x64 with Node.js 24.24.0 |
-| --- | --- | --- |
-| 0.4.0-rc.1 | 0.64.0-rc.1 | Local native UI, mobile scrolling, in-tab sign-in, reconnect, approvals and package rollback |
-| 0.4.0-rc.1 | 0.63.0-rc.5 | Local native UI, desktop and phone layouts, reconnect and approvals |
-| 0.3.0-rc.4 | 0.63.0-rc.5 | Local package, native UI, upgrade and rollback on Ubuntu 26.04 |
-| 0.3.0-rc.4 | 0.63.0-rc.4 | Fresh install, startup, status API and native UI |
-| 0.3.0-rc.3 and 0.2.3-alpha.3 | 0.63.0-rc.4 | Fresh install, startup and status API only |
 
 Choose the **plugin .tgz** from [Releases](https://github.com/ralphtc/dsh-browser/releases).
 If no release is available, [build the package](#build-from-source).
@@ -156,7 +137,7 @@ constrain separate tools with shell or network access.
 
 ## Defaults and upgrades
 
-See the [0.62 upgrade and rollback guide](docs/UPGRADING.md). Run
+See the [upgrade and rollback guide](docs/UPGRADING.md). Run
 `npm run install:dsh -- --check` from source to inspect the default
 runtime before installation. This check makes no changes.
 
